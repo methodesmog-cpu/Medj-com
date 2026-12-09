@@ -1,0 +1,1172 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Info,
+  MessageCircle,
+  MessageSquare,
+  MessageSquarePlus,
+  Mic,
+  MicOff,
+  Moon,
+  Phone,
+  PhoneIncoming,
+  PhoneOff,
+  Search,
+  Send,
+  Settings,
+  Smile,
+  Sun,
+  User,
+  Users,
+  Video,
+  X,
+} from 'lucide-react';
+import { useFirebase } from '../contexts/FirebaseContext';
+import { ALLOWED_EMOJIS, sanitizeDisplayName, VALIDATION_CONSTANTS } from '../lib/validation';
+import { endCallSession, subscribeToActiveCall } from '../services/callService';
+import {
+  createDirectConversation,
+  createGroupConversation,
+  deleteConversation,
+  deleteMessage,
+  editMessage,
+  leaveGroupConversation,
+  renameGroupConversation,
+  sendMessage,
+  subscribeToConversations,
+  subscribeToDirectory,
+  subscribeToMessages,
+  toggleMessageReaction,
+  updateGroupParticipants,
+} from '../services/messagingService';
+import type {
+  AllowedEmoji,
+  CallSession,
+  CallType,
+  Conversation,
+  DirectoryProfile,
+  Message,
+} from '../types/messaging';
+import { Avatar } from './Avatar';
+import { BrandLogo } from './BrandLogo';
+import { CallOverlay } from './CallOverlay';
+import { ConversationInfoDrawer } from './ConversationInfoDrawer';
+import { MessageBubble } from './MessageBubble';
+import { NewConversationModal } from './NewConversationModal';
+import { ProfileModal } from './ProfileModal';
+import { PWAInstallButton } from './PWAInstallButton';
+
+interface ChatWorkspaceProps {
+  isDark: boolean;
+  onToggleTheme: () => void;
+}
+
+function formatConversationTime(conv: Conversation): string {
+  const date = conv.lastMessageAt?.toDate?.();
+  if (!date) return '';
+  const now = new Date();
+  const isToday =
+    date.getDate() === now.getDate() &&
+    date.getMonth() === now.getMonth() &&
+    date.getFullYear() === now.getFullYear();
+
+  if (isToday) {
+    return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  }
+  return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+}
+
+function formatDateHeading(date: Date): string {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const target = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((today.getTime() - target.getTime()) / (1000 * 60 * 60 * 24));
+
+  if (diffDays === 0) return "Aujourd'hui";
+  if (diffDays === 1) return 'Hier';
+  return date.toLocaleDateString('fr-FR', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+}
+
+export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
+  const { authReady, user, profile } = useFirebase();
+  const uid = user?.uid ?? '';
+
+  const [directory, setDirectory] = useState<DirectoryProfile[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [loadingConversations, setLoadingConversations] = useState(true);
+  const [activeConvId, setActiveConvId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+
+  const [filterType, setFilterType] = useState<'all' | 'direct' | 'group'>('all');
+  const [sidebarSearch, setSidebarSearch] = useState('');
+  const [showThreadSearch, setShowThreadSearch] = useState(false);
+  const [threadSearch, setThreadSearch] = useState('');
+  const [showInfoDrawer, setShowInfoDrawer] = useState(false);
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+
+  const [composerText, setComposerText] = useState('');
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [showComposerEmoji, setShowComposerEmoji] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+
+  const [activeCallFromDb, setActiveCallFromDb] = useState<CallSession | null>(null);
+  const [callOverlay, setCallOverlay] = useState<{
+    mode: 'outgoing' | 'incoming';
+    callType: CallType;
+    incomingCall?: CallSession;
+    activeCallId?: string;
+  } | null>(null);
+
+  const [isDictating, setIsDictating] = useState(false);
+  const [dictationNotice, setDictationNotice] = useState<string | null>(null);
+
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    if (!authReady || !uid) return;
+
+    const unsubDir = subscribeToDirectory((profiles) => {
+      setDirectory(profiles);
+    });
+
+    const unsubConvs = subscribeToConversations(uid, (list) => {
+      setConversations(list);
+      setLoadingConversations(false);
+    });
+
+    return () => {
+      unsubDir();
+      unsubConvs();
+    };
+  }, [authReady, uid]);
+
+  useEffect(() => {
+    if (!authReady || !uid || !activeConvId) {
+      setMessages([]);
+      setActiveCallFromDb(null);
+      return;
+    }
+
+    setLoadingMessages(true);
+    const unsubMessages = subscribeToMessages(activeConvId, (list) => {
+      setMessages(list);
+      setLoadingMessages(false);
+    });
+
+    const unsubCall = subscribeToActiveCall(activeConvId, (call) => {
+      setActiveCallFromDb(call);
+    });
+
+    return () => {
+      unsubMessages();
+      unsubCall();
+    };
+  }, [authReady, uid, activeConvId]);
+
+  // Close call overlay if remote peer ended the call
+  useEffect(() => {
+    if (
+      callOverlay?.activeCallId &&
+      activeCallFromDb === null
+    ) {
+      setCallOverlay(null);
+    }
+  }, [activeCallFromDb, callOverlay?.activeCallId]);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!threadSearch.trim()) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages.length, activeConvId, threadSearch]);
+
+  const directoryMap = useMemo(() => {
+    const map = new Map<string, DirectoryProfile>();
+    for (const item of directory) {
+      map.set(item.uid, item);
+    }
+    return map;
+  }, [directory]);
+
+  const getConversationDisplay = (conv: Conversation) => {
+    if (conv.type === 'group') {
+      return {
+        title: conv.title,
+        photoURL: undefined,
+        isGroup: true,
+        subtitle: `${conv.participantIds.length} participant${conv.participantIds.length > 1 ? 's' : ''}`,
+      };
+    }
+
+    if (conv.participantIds.length === 1) {
+      return {
+        title: 'Notes personnelles',
+        photoURL: profile?.photoURL ?? user?.photoURL ?? undefined,
+        isGroup: false,
+        subtitle: 'Espace personnel',
+      };
+    }
+
+    const otherUid = conv.participantIds.find((id) => id !== uid);
+    const otherProfile = otherUid ? directoryMap.get(otherUid) : undefined;
+    return {
+      title: otherProfile?.displayName ?? conv.title,
+      photoURL: otherProfile?.photoURL,
+      isGroup: false,
+      subtitle: otherProfile?.bio || 'Discussion directe',
+    };
+  };
+
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === activeConvId) ?? null,
+    [conversations, activeConvId]
+  );
+
+  useEffect(() => {
+    if (activeConvId && !loadingConversations && !activeConversation) {
+      setActiveConvId(null);
+      setShowInfoDrawer(false);
+    }
+  }, [activeConvId, activeConversation, loadingConversations]);
+
+  const filteredConversations = useMemo(() => {
+    const q = sidebarSearch.trim().toLowerCase();
+    return conversations.filter((conv) => {
+      if (filterType !== 'all' && conv.type !== filterType) return false;
+      if (!q) return true;
+      const disp = getConversationDisplay(conv);
+      return (
+        disp.title.toLowerCase().includes(q) ||
+        conv.lastMessageText.toLowerCase().includes(q)
+      );
+    });
+  }, [conversations, filterType, sidebarSearch, directoryMap, uid]);
+
+  const displayedMessages = useMemo(() => {
+    const q = threadSearch.trim().toLowerCase();
+    if (!q) return messages;
+    return messages.filter(
+      (m) =>
+        m.text.toLowerCase().includes(q) ||
+        m.senderName.toLowerCase().includes(q)
+    );
+  }, [messages, threadSearch]);
+
+  const handleStartPersonalNotes = async () => {
+    if (!uid) return;
+    const selfProf: DirectoryProfile = profile ?? {
+      uid,
+      displayName: sanitizeDisplayName(user?.displayName, 'Moi'),
+      photoURL: user?.photoURL ?? undefined,
+      isDiscoverable: true,
+      createdAt: conversations[0]?.createdAt,
+      updatedAt: conversations[0]?.updatedAt,
+    };
+    const convId = await createDirectConversation(uid, selfProf, conversations);
+    setActiveConvId(convId);
+  };
+
+  const handleSendMessage = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!activeConvId || !uid || isSending) return;
+    const trimmed = composerText.trim();
+    if (!trimmed) return;
+
+    const senderName = profile?.displayName ?? user?.displayName ?? 'Utilisateur';
+    setIsSending(true);
+    setComposerText('');
+    const currentReply = replyTo;
+    setReplyTo(null);
+    setShowComposerEmoji(false);
+
+    try {
+      await sendMessage(
+        activeConvId,
+        uid,
+        senderName,
+        trimmed,
+        currentReply
+          ? {
+              id: currentReply.id,
+              text: currentReply.text,
+              senderName: currentReply.senderName,
+            }
+          : null
+      );
+    } finally {
+      setIsSending(false);
+      composerRef.current?.focus();
+    }
+  };
+
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void handleSendMessage();
+    }
+  };
+
+  const handleEditMessage = async (messageId: string, newText: string) => {
+    if (!activeConvId || !uid) return;
+    const latestId = messages[messages.length - 1]?.id;
+    await editMessage(activeConvId, messageId, newText, messageId === latestId, uid);
+  };
+
+  const handleDeleteMessage = async (messageId: string) => {
+    if (!activeConvId) return;
+    const idx = messages.findIndex((m) => m.id === messageId);
+    const isLatest = idx === messages.length - 1;
+    const previousMsg = idx > 0 ? messages[idx - 1] : null;
+    await deleteMessage(activeConvId, messageId, previousMsg, isLatest);
+  };
+
+  const handleToggleReaction = async (messageId: string, emoji: AllowedEmoji) => {
+    if (!activeConvId || !uid) return;
+    const target = messages.find((m) => m.id === messageId);
+    await toggleMessageReaction(activeConvId, messageId, emoji, uid, target?.reactions);
+  };
+
+  const handleToggleDictation = async () => {
+    setDictationNotice(null);
+    if (isDictating) {
+      recognitionRef.current?.stop();
+      setIsDictating(false);
+      return;
+    }
+
+    type SpeechRecognitionCtor = new () => {
+      lang: string;
+      continuous: boolean;
+      interimResults: boolean;
+      onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+      onerror: ((ev: { error: string }) => void) | null;
+      onend: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    };
+
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setDictationNotice('La dictée vocale n’est pas prise en charge par ce navigateur. Utilisez Chrome ou Edge, ou lancez un appel audio.');
+      return;
+    }
+
+    try {
+      // Request microphone permission cleanly first
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+
+      const recognition = new SpeechRec();
+      recognition.lang = 'fr-FR';
+      recognition.continuous = false;
+      recognition.interimResults = false;
+
+      recognition.onresult = (event) => {
+        const lastIdx = event.results.length - 1;
+        const transcript = event.results[lastIdx]?.[0]?.transcript?.trim();
+        if (transcript) {
+          setComposerText((prev) => (prev ? `${prev.trim()} ${transcript}` : transcript));
+        }
+      };
+
+      recognition.onerror = (ev) => {
+        if (ev.error === 'not-allowed') {
+          setDictationNotice('Autorisation microphone refusée par le navigateur.');
+        }
+        setIsDictating(false);
+      };
+
+      recognition.onend = () => {
+        setIsDictating(false);
+        recognitionRef.current = null;
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+      setIsDictating(true);
+    } catch {
+      setDictationNotice("Impossible d'accéder au microphone. Vérifiez vos permissions.");
+      setIsDictating(false);
+    }
+  };
+
+  const activeDisplay = activeConversation ? getConversationDisplay(activeConversation) : null;
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+      {/* Desktop Compact Navigation Rail */}
+      <nav
+        aria-label="Navigation principale"
+        className="hidden lg:flex w-[68px] border-r border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0B101B] flex-col items-center justify-between py-4 shrink-0"
+      >
+        <div className="flex flex-col items-center gap-6">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveConvId(null);
+              setFilterType('all');
+            }}
+            title="MEDJ-COM"
+            aria-label="Accueil MEDJ-COM"
+            className="cursor-pointer transition-transform hover:scale-105"
+          >
+            <BrandLogo size="md" iconOnly />
+          </button>
+
+          <div className="flex flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFilterType('all')}
+              title="Toutes les discussions"
+              aria-label="Toutes les discussions"
+              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                filterType === 'all'
+                  ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <MessageCircle className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterType('direct')}
+              title="Messages directs"
+              aria-label="Messages directs"
+              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                filterType === 'direct'
+                  ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <User className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterType('group')}
+              title="Salons de groupe"
+              aria-label="Salons de groupe"
+              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                filterType === 'group'
+                  ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+              }`}
+            >
+              <Users className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowNewModal(true)}
+              title="Nouvelle conversation"
+              aria-label="Nouvelle conversation"
+              className="w-10 h-10 rounded-xl flex items-center justify-center bg-gradient-to-br from-indigo-600 to-blue-600 text-white hover:from-indigo-700 hover:to-blue-700 shadow-xs transition-all cursor-pointer mt-2"
+            >
+              <MessageSquarePlus className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center gap-3">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Passer au thème clair' : 'Passer au thème sombre'}
+            title={isDark ? 'Thème clair' : 'Thème sombre'}
+            className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+          >
+            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowProfileModal(true)}
+            title="Mon profil"
+            aria-label="Mon profil"
+            className="rounded-full ring-2 ring-transparent hover:ring-indigo-500/40 transition-all cursor-pointer"
+          >
+            <Avatar
+              name={profile?.displayName ?? user?.displayName ?? 'Utilisateur'}
+              photoURL={profile?.photoURL ?? user?.photoURL ?? undefined}
+              size="sm"
+            />
+          </button>
+        </div>
+      </nav>
+
+      {/* Conversations List Sidebar */}
+      <aside
+        className={`${
+          activeConvId ? 'hidden md:flex' : 'flex'
+        } w-full md:w-80 lg:w-[320px] border-r border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1623] flex-col shrink-0 h-full`}
+      >
+        {/* Sidebar Top Header */}
+        <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-3">
+          <div className="lg:hidden">
+            <BrandLogo size="sm" />
+          </div>
+          <div className="hidden lg:flex items-center gap-2 min-w-0">
+            <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
+              MEDJ<span className="text-indigo-600 dark:text-indigo-400">-COM</span>
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={isDark ? 'Passer au thème clair' : 'Passer au thème sombre'}
+              title={isDark ? 'Thème clair' : 'Thème sombre'}
+              className="lg:hidden p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowProfileModal(true)}
+              aria-label="Mon profil"
+              title="Mon profil"
+              className="lg:hidden p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowNewModal(true)}
+              aria-label="Nouvelle conversation"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl transition-all shadow-2xs whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span>Nouveau</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Search & Filter Bar */}
+        <div className="p-3 space-y-2.5 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={sidebarSearch}
+              onChange={(e) => setSidebarSearch(e.target.value)}
+              placeholder="Rechercher une discussion..."
+              className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#090D16] border border-slate-200/90 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-[#090D16] rounded-xl">
+            {[
+              { id: 'all', label: 'Toutes' },
+              { id: 'direct', label: 'Directs' },
+              { id: 'group', label: 'Groupes' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterType(tab.id as 'all' | 'direct' | 'group')}
+                className={`py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  filterType === tab.id
+                    ? 'bg-white dark:bg-[#162033] text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Conversations List */}
+        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          {loadingConversations ? (
+            <div className="p-2 space-y-2.5">
+              {[1, 2, 3, 4].map((n) => (
+                <div key={n} className="flex items-center gap-3 p-2.5 animate-pulse">
+                  <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-slate-800 shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3.5 bg-slate-200 dark:bg-slate-800 rounded w-1/2" />
+                    <div className="h-3 bg-slate-100 dark:bg-slate-800/70 rounded w-3/4" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredConversations.length === 0 ? (
+            <div className="p-6 text-center space-y-3">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                {sidebarSearch.trim()
+                  ? 'Aucune discussion correspondante'
+                  : 'Aucune discussion pour le moment'}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                Démarrez une discussion directe, créez un salon d&apos;équipe ou ouvrez vos notes personnelles.
+              </p>
+              {!sidebarSearch.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setShowNewModal(true)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors cursor-pointer"
+                >
+                  <MessageSquarePlus className="w-3.5 h-3.5" />
+                  <span>Démarrer une discussion</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            filteredConversations.map((conv) => {
+              const disp = getConversationDisplay(conv);
+              const isSelected = conv.id === activeConvId;
+              return (
+                <button
+                  key={conv.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveConvId(conv.id);
+                    setShowThreadSearch(false);
+                    setThreadSearch('');
+                    setReplyTo(null);
+                  }}
+                  className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-indigo-50/90 dark:bg-indigo-950/50'
+                      : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                  }`}
+                >
+                  <Avatar
+                    name={disp.title}
+                    photoURL={disp.photoURL}
+                    isGroup={disp.isGroup}
+                    size="md"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`text-sm font-semibold truncate ${
+                          isSelected
+                            ? 'text-indigo-700 dark:text-indigo-300'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {disp.title}
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
+                        {formatConversationTime(conv)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      {conv.lastMessageText || 'Aucun message envoyé'}
+                    </p>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {/* User Profile Bar (visible on tablet/mobile or quick info) */}
+        <button
+          type="button"
+          onClick={() => setShowProfileModal(true)}
+          className="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-left cursor-pointer"
+        >
+          <Avatar
+            name={profile?.displayName ?? user?.displayName ?? 'Utilisateur'}
+            photoURL={profile?.photoURL ?? user?.photoURL ?? undefined}
+            size="sm"
+          />
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+              {profile?.displayName ?? user?.displayName ?? 'Utilisateur'}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              {profile?.bio || user?.email}
+            </p>
+          </div>
+        </button>
+      </aside>
+
+      {/* Main Chat Panel */}
+      <main
+        className={`${
+          activeConvId ? 'flex' : 'hidden md:flex'
+        } flex-1 flex-col min-w-0 h-full bg-slate-50/70 dark:bg-[#090D16]`}
+      >
+        {activeConversation && activeDisplay ? (
+          <>
+            {/* Conversation Header */}
+            <header className="px-4 sm:px-6 py-3 bg-white/90 dark:bg-[#0F1623]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-4 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveConvId(null);
+                    setShowInfoDrawer(false);
+                  }}
+                  aria-label="Retour aux discussions"
+                  className="md:hidden p-2 -ml-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+                <Avatar
+                  name={activeDisplay.title}
+                  photoURL={activeDisplay.photoURL}
+                  isGroup={activeDisplay.isGroup}
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <h1 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                    {activeDisplay.title}
+                  </h1>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                    {activeDisplay.subtitle}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCallOverlay({
+                      mode: 'outgoing',
+                      callType: 'audio',
+                    })
+                  }
+                  aria-label="Appel audio (micro)"
+                  title="Appel audio (micro)"
+                  className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                >
+                  <Phone className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCallOverlay({
+                      mode: 'outgoing',
+                      callType: 'video',
+                    })
+                  }
+                  aria-label="Appel vidéo (caméra)"
+                  title="Appel vidéo (caméra)"
+                  className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                >
+                  <Video className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowThreadSearch((v) => !v);
+                    setThreadSearch('');
+                  }}
+                  aria-label="Rechercher dans la discussion"
+                  title="Rechercher dans la discussion"
+                  className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                    showThreadSearch
+                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowInfoDrawer((v) => !v)}
+                  aria-label="Détails de la discussion"
+                  title="Détails de la discussion"
+                  className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                    showInfoDrawer
+                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Info className="w-4 h-4" />
+                </button>
+              </div>
+            </header>
+
+            {/* Incoming Call Banner */}
+            {activeCallFromDb &&
+              activeCallFromDb.status === 'ringing' &&
+              activeCallFromDb.callerId !== uid &&
+              !callOverlay && (
+                <div className="px-4 sm:px-6 py-3 bg-indigo-600 text-white flex items-center justify-between gap-4 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <PhoneIncoming className="w-5 h-5 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">
+                        Appel {activeCallFromDb.callType === 'video' ? 'vidéo' : 'audio'} entrant de{' '}
+                        {activeCallFromDb.callerName}
+                      </p>
+                      <p className="text-xs text-indigo-100">
+                        Acceptez pour activer votre micro{activeCallFromDb.callType === 'video' ? ' et votre caméra' : ''}.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void endCallSession(activeConversation.id, activeCallFromDb.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-red-500 hover:bg-red-600 text-white rounded-lg transition-colors cursor-pointer"
+                    >
+                      <PhoneOff className="w-3.5 h-3.5" />
+                      <span>Refuser</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCallOverlay({
+                          mode: 'incoming',
+                          callType: activeCallFromDb.callType,
+                          incomingCall: activeCallFromDb,
+                          activeCallId: activeCallFromDb.id,
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                    >
+                      {activeCallFromDb.callType === 'video' ? (
+                        <Video className="w-3.5 h-3.5" />
+                      ) : (
+                        <Phone className="w-3.5 h-3.5" />
+                      )}
+                      <span>Accepter</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+            {/* Optional In-Thread Search Bar */}
+            {showThreadSearch && (
+              <div className="px-4 sm:px-6 py-2.5 bg-white dark:bg-[#0F1623] border-b border-slate-200/80 dark:border-slate-800/80 flex items-center gap-2 shrink-0">
+                <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={threadSearch}
+                  onChange={(e) => setThreadSearch(e.target.value)}
+                  placeholder="Filtrer les messages de cette conversation..."
+                  className="flex-1 text-sm bg-transparent focus:outline-none text-slate-900 dark:text-white"
+                />
+                {threadSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setThreadSearch('')}
+                    aria-label="Effacer la recherche"
+                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Message Stream */}
+            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+              {loadingMessages ? (
+                <div className="space-y-4 max-w-4xl mx-auto">
+                  {[1, 2, 3].map((n) => (
+                    <div
+                      key={n}
+                      className={`flex ${n % 2 === 0 ? 'justify-end' : 'justify-start'} animate-pulse`}
+                    >
+                      <div className="h-12 w-56 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+                    </div>
+                  ))}
+                </div>
+              ) : displayedMessages.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center max-w-sm mx-auto space-y-2.5">
+                  <div className="w-12 h-12 rounded-2xl bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shadow-2xs">
+                    <MessageSquare className="w-5 h-5" />
+                  </div>
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    {threadSearch.trim()
+                      ? 'Aucun message ne correspond à votre recherche'
+                      : 'La conversation est prête'}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {threadSearch.trim()
+                      ? 'Essayez un autre mot-clé.'
+                      : 'Envoyez le premier message ci-dessous pour démarrer l’échange.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="max-w-4xl mx-auto">
+                  {displayedMessages.map((msg, idx) => {
+                    const prevMsg = idx > 0 ? displayedMessages[idx - 1] : null;
+                    const msgDate = msg.createdAt?.toDate?.();
+                    const prevDate = prevMsg?.createdAt?.toDate?.();
+
+                    const isNewDay =
+                      msgDate &&
+                      (!prevDate ||
+                        msgDate.getDate() !== prevDate.getDate() ||
+                        msgDate.getMonth() !== prevDate.getMonth() ||
+                        msgDate.getFullYear() !== prevDate.getFullYear());
+
+                    const isSameSenderWindow =
+                      prevMsg &&
+                      !isNewDay &&
+                      prevMsg.senderId === msg.senderId &&
+                      msgDate &&
+                      prevDate &&
+                      msgDate.getTime() - prevDate.getTime() < 5 * 60 * 1000;
+
+                    return (
+                      <React.Fragment key={msg.id}>
+                        {isNewDay && msgDate && (
+                          <div className="flex items-center gap-4 my-5">
+                            <div className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800/80" />
+                            <span className="text-xs font-medium text-slate-400 dark:text-slate-500 capitalize whitespace-nowrap">
+                              {formatDateHeading(msgDate)}
+                            </span>
+                            <div className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800/80" />
+                          </div>
+                        )}
+
+                        <MessageBubble
+                          message={msg}
+                          isOwn={msg.senderId === uid}
+                          senderProfile={directoryMap.get(msg.senderId)}
+                          showHeader={!isSameSenderWindow}
+                          currentUid={uid}
+                          onReply={(m) => {
+                            setReplyTo(m);
+                            composerRef.current?.focus();
+                          }}
+                          onEdit={handleEditMessage}
+                          onDelete={handleDeleteMessage}
+                          onToggleReaction={handleToggleReaction}
+                        />
+                      </React.Fragment>
+                    );
+                  })}
+                  <div ref={messagesEndRef} />
+                </div>
+              )}
+            </div>
+
+            {/* Message Composer */}
+            <div className="px-4 sm:px-6 py-3.5 bg-white/95 dark:bg-[#0F1623]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 shrink-0">
+              <div className="max-w-4xl mx-auto space-y-2">
+                {replyTo && (
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                        Réponse à {replyTo.senderId === uid ? 'vous-même' : replyTo.senderName}
+                      </span>
+                      <p className="text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {replyTo.text}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setReplyTo(null)}
+                      aria-label="Annuler la réponse"
+                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                {dictationNotice && (
+                  <p className="text-xs text-amber-600 dark:text-amber-400 px-1">
+                    {dictationNotice}
+                  </p>
+                )}
+
+                <form onSubmit={(e) => void handleSendMessage(e)} className="relative flex items-end gap-2">
+                  <div className="relative flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowComposerEmoji((v) => !v)}
+                      aria-label="Insérer un emoji"
+                      title="Emoji"
+                      className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                    >
+                      <Smile className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleDictation()}
+                      aria-label={isDictating ? 'Arrêter la dictée vocale' : 'Dictée vocale (micro)'}
+                      title={isDictating ? 'Arrêter la dictée vocale' : 'Dictée vocale (micro)'}
+                      className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
+                        isDictating
+                          ? 'bg-red-50 dark:bg-red-950/60 border-red-300 dark:border-red-800 text-red-600 dark:text-red-400'
+                          : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400'
+                      }`}
+                    >
+                      {isDictating ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                    </button>
+
+                    {showComposerEmoji && (
+                      <div className="absolute bottom-full left-0 mb-2 z-20 flex items-center gap-1 p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg">
+                        {ALLOWED_EMOJIS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => {
+                              setComposerText((prev) => `${prev}${emoji}`);
+                              setShowComposerEmoji(false);
+                              composerRef.current?.focus();
+                            }}
+                            className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-base cursor-pointer"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <textarea
+                    ref={composerRef}
+                    rows={1}
+                    maxLength={VALIDATION_CONSTANTS.MESSAGE_TEXT_MAX_LENGTH}
+                    value={composerText}
+                    onChange={(e) => setComposerText(e.target.value)}
+                    onKeyDown={handleComposerKeyDown}
+                    placeholder={
+                      isDictating
+                        ? 'Parlez maintenant (dictée en français)...'
+                        : `Écrire un message à ${activeDisplay.title}...`
+                    }
+                    className="flex-1 px-4 py-2.5 text-sm bg-slate-50 dark:bg-[#090D16] border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white resize-none max-h-32 leading-relaxed"
+                  />
+
+                  <button
+                    type="submit"
+                    disabled={!composerText.trim() || isSending}
+                    aria-label="Envoyer le message"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 disabled:opacity-50 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span className="hidden sm:inline">Envoyer</span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          </>
+        ) : (
+          /* Empty State when no conversation selected */
+          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+            <div className="max-w-md space-y-6">
+              <div className="flex justify-center">
+                <BrandLogo size="lg" />
+              </div>
+              <div className="space-y-2">
+                <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                  Votre espace de messagerie est prêt
+                </h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Sélectionnez une discussion dans la barre latérale ou démarrez un nouvel échange instantané.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowNewModal(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <MessageSquarePlus className="w-4 h-4" />
+                  <span>Nouvelle conversation</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleStartPersonalNotes()}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Notes personnelles</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Optional Right Info Drawer */}
+      {showInfoDrawer && activeConversation && (
+        <ConversationInfoDrawer
+          conversation={activeConversation}
+          currentUid={uid}
+          directoryMap={directoryMap}
+          allDirectory={directory}
+          onRenameGroup={(title) => renameGroupConversation(activeConversation.id, title)}
+          onUpdateParticipants={(ids) => updateGroupParticipants(activeConversation.id, ids)}
+          onLeaveGroup={async () => {
+            await leaveGroupConversation(
+              activeConversation.id,
+              activeConversation.participantIds,
+              uid
+            );
+            setActiveConvId(null);
+            setShowInfoDrawer(false);
+          }}
+          onDeleteConversation={async () => {
+            await deleteConversation(activeConversation.id);
+            setActiveConvId(null);
+            setShowInfoDrawer(false);
+          }}
+          onClose={() => setShowInfoDrawer(false)}
+        />
+      )}
+
+      {/* Modals */}
+      {showNewModal && (
+        <NewConversationModal
+          currentUid={uid}
+          directory={directory}
+          existingConversations={conversations}
+          onStartDirect={async (target) => {
+            const convId = await createDirectConversation(uid, target, conversations);
+            setActiveConvId(convId);
+          }}
+          onCreateGroup={async (title, memberUids) => {
+            const convId = await createGroupConversation(uid, title, memberUids);
+            setActiveConvId(convId);
+          }}
+          onClose={() => setShowNewModal(false)}
+        />
+      )}
+
+      {showProfileModal && <ProfileModal onClose={() => setShowProfileModal(false)} />}
+
+      {callOverlay && activeConversation && activeDisplay && (
+        <CallOverlay
+          conversationId={activeConversation.id}
+          conversationTitle={activeDisplay.title}
+          currentUid={uid}
+          currentUserName={profile?.displayName ?? user?.displayName ?? 'Utilisateur'}
+          mode={callOverlay.mode}
+          callType={callOverlay.callType}
+          incomingCall={callOverlay.incomingCall}
+          activeCallFromDb={activeCallFromDb}
+          onCallStarted={(callId) =>
+            setCallOverlay((prev) => (prev ? { ...prev, activeCallId: callId } : prev))
+          }
+          onClose={() => setCallOverlay(null)}
+        />
+      )}
+    </div>
+  );
+}

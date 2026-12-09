@@ -1,0 +1,6 @@
+{
+  "name": "Liaison — Messagerie en temps réel",
+  "description": "Application de messagerie instantanée sécurisée avec discussions directes, salons de groupe et synchronisation en temps réel.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,395 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  ALLOWED_EMOJIS,
+  sanitizeDisplayName,
+  sanitizeString,
+  VALIDATION_CONSTANTS,
+} from '../lib/validation';
+import type {
+  AllowedEmoji,
+  Conversation,
+  DirectoryProfile,
+  Message,
+  ReactionsMap,
+} from '../types/messaging';
+
+export function subscribeToDirectory(
+  onUpdate: (profiles: DirectoryProfile[]) => void
+): Unsubscribe {
+  const path = 'directory';
+  const q = query(
+    collection(db, path),
+    where('isDiscoverable', '==', true),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => d.data() as DirectoryProfile);
+      list.sort((a, b) => a.displayName.localeCompare(b.displayName, 'fr'));
+      onUpdate(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribeToConversations(
+  uid: string,
+  onUpdate: (conversations: Conversation[]) => void
+): Unsubscribe {
+  const path = 'conversations';
+  const q = query(
+    collection(db, path),
+    where('participantIds', 'array-contains', uid),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => d.data() as Conversation);
+      list.sort((a, b) => {
+        const tA = a.lastMessageAt?.toMillis?.() ?? 0;
+        const tB = b.lastMessageAt?.toMillis?.() ?? 0;
+        return tB - tA;
+      });
+      onUpdate(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribeToMessages(
+  conversationId: string,
+  onUpdate: (messages: Message[]) => void
+): Unsubscribe {
+  const path = `conversations/${conversationId}/messages`;
+  const q = query(
+    collection(db, 'conversations', conversationId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limit(150)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => d.data() as Message);
+      onUpdate(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function createDirectConversation(
+  currentUid: string,
+  targetProfile: DirectoryProfile,
+  existingConversations: Conversation[]
+): Promise<string> {
+  const isSelf = currentUid === targetProfile.uid;
+  const existing = existingConversations.find((c) => {
+    if (c.type !== 'direct') return false;
+    if (isSelf) {
+      return c.participantIds.length === 1 && c.participantIds[0] === currentUid;
+    }
+    return (
+      c.participantIds.length === 2 &&
+      c.participantIds.includes(currentUid) &&
+      c.participantIds.includes(targetProfile.uid)
+    );
+  });
+
+  if (existing) {
+    return existing.id;
+  }
+
+  const convRef = doc(collection(db, 'conversations'));
+  const convId = convRef.id;
+  const participantIds = isSelf ? [currentUid] : [currentUid, targetProfile.uid];
+  const title = isSelf
+    ? 'Notes personnelles'
+    : sanitizeDisplayName(targetProfile.displayName, 'Discussion');
+
+  try {
+    await setDoc(convRef, {
+      id: convId,
+      type: 'direct',
+      title,
+      createdBy: currentUid,
+      participantIds,
+      lastMessageText: '',
+      lastMessageSenderId: '',
+      lastMessageAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return convId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `conversations/${convId}`);
+  }
+}
+
+export async function createGroupConversation(
+  currentUid: string,
+  titleInput: string,
+  memberUids: string[]
+): Promise<string> {
+  const convRef = doc(collection(db, 'conversations'));
+  const convId = convRef.id;
+  const uniqueMembers = Array.from(new Set([currentUid, ...memberUids])).slice(
+    0,
+    VALIDATION_CONSTANTS.PARTICIPANTS_MAX
+  );
+  const title =
+    sanitizeString(titleInput, VALIDATION_CONSTANTS.TITLE_MAX_LENGTH) || 'Nouveau salon';
+
+  try {
+    await setDoc(convRef, {
+      id: convId,
+      type: 'group',
+      title,
+      createdBy: currentUid,
+      participantIds: uniqueMembers,
+      lastMessageText: '',
+      lastMessageSenderId: '',
+      lastMessageAt: serverTimestamp(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return convId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `conversations/${convId}`);
+  }
+}
+
+export async function sendMessage(
+  conversationId: string,
+  senderId: string,
+  senderNameInput: string,
+  textInput: string,
+  replyTo?: { id: string; text: string; senderName: string } | null
+): Promise<void> {
+  const text = sanitizeString(textInput, VALIDATION_CONSTANTS.MESSAGE_TEXT_MAX_LENGTH);
+  if (!text) return;
+
+  const senderName = sanitizeDisplayName(senderNameInput, 'Utilisateur');
+  const msgRef = doc(collection(db, 'conversations', conversationId, 'messages'));
+  const msgId = msgRef.id;
+  const convRef = doc(db, 'conversations', conversationId);
+
+  const msgPayload: Record<string, unknown> = {
+    id: msgId,
+    conversationId,
+    senderId,
+    senderName,
+    text,
+    edited: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (replyTo) {
+    msgPayload.replyToId = sanitizeString(replyTo.id, VALIDATION_CONSTANTS.ID_MAX_LENGTH);
+    msgPayload.replyToText = sanitizeString(replyTo.text, VALIDATION_CONSTANTS.REPLY_TEXT_MAX_LENGTH);
+    msgPayload.replyToSenderName = sanitizeDisplayName(replyTo.senderName, 'Utilisateur');
+  }
+
+  const previewText = sanitizeString(text, VALIDATION_CONSTANTS.LAST_MESSAGE_TEXT_MAX_LENGTH);
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(msgRef, msgPayload);
+    batch.update(convRef, {
+      lastMessageText: previewText,
+      lastMessageSenderId: senderId,
+      lastMessageAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `conversations/${conversationId}/messages/${msgId}`);
+  }
+}
+
+export async function editMessage(
+  conversationId: string,
+  messageId: string,
+  newTextInput: string,
+  isLatestMessage: boolean,
+  senderId: string
+): Promise<void> {
+  const text = sanitizeString(newTextInput, VALIDATION_CONSTANTS.MESSAGE_TEXT_MAX_LENGTH);
+  if (!text) return;
+
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', messageId);
+  try {
+    if (isLatestMessage) {
+      const batch = writeBatch(db);
+      batch.update(msgRef, {
+        text,
+        edited: true,
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'conversations', conversationId), {
+        lastMessageText: sanitizeString(text, VALIDATION_CONSTANTS.LAST_MESSAGE_TEXT_MAX_LENGTH),
+        lastMessageSenderId: senderId,
+        lastMessageAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } else {
+      await updateDoc(msgRef, {
+        text,
+        edited: true,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/messages/${messageId}`);
+  }
+}
+
+export async function deleteMessage(
+  conversationId: string,
+  messageId: string,
+  previousMessage: Message | null,
+  isLatestMessage: boolean
+): Promise<void> {
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', messageId);
+  try {
+    if (isLatestMessage) {
+      const batch = writeBatch(db);
+      batch.delete(msgRef);
+      batch.update(doc(db, 'conversations', conversationId), {
+        lastMessageText: previousMessage
+          ? sanitizeString(previousMessage.text, VALIDATION_CONSTANTS.LAST_MESSAGE_TEXT_MAX_LENGTH)
+          : '',
+        lastMessageSenderId: '',
+        lastMessageAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } else {
+      await deleteDoc(msgRef);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `conversations/${conversationId}/messages/${messageId}`);
+  }
+}
+
+export async function toggleMessageReaction(
+  conversationId: string,
+  messageId: string,
+  emoji: AllowedEmoji,
+  uid: string,
+  currentReactions?: ReactionsMap
+): Promise<void> {
+  if (!ALLOWED_EMOJIS.includes(emoji)) return;
+
+  const nextReactions: ReactionsMap = {};
+  for (const key of ALLOWED_EMOJIS) {
+    const existingList = currentReactions?.[key];
+    if (existingList && existingList.length > 0) {
+      nextReactions[key] = [...existingList];
+    }
+  }
+
+  const list = nextReactions[emoji] ?? [];
+  if (list.includes(uid)) {
+    const filtered = list.filter((id) => id !== uid);
+    if (filtered.length > 0) {
+      nextReactions[emoji] = filtered;
+    } else {
+      delete nextReactions[emoji];
+    }
+  } else if (list.length < VALIDATION_CONSTANTS.PARTICIPANTS_MAX) {
+    nextReactions[emoji] = [...list, uid];
+  }
+
+  const msgRef = doc(db, 'conversations', conversationId, 'messages', messageId);
+  try {
+    await updateDoc(msgRef, {
+      reactions: nextReactions,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}/messages/${messageId}`);
+  }
+}
+
+export async function renameGroupConversation(
+  conversationId: string,
+  newTitleInput: string
+): Promise<void> {
+  const title = sanitizeString(newTitleInput, VALIDATION_CONSTANTS.TITLE_MAX_LENGTH);
+  if (!title) return;
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId), {
+      title,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
+  }
+}
+
+export async function updateGroupParticipants(
+  conversationId: string,
+  participantIds: string[]
+): Promise<void> {
+  const bounded = Array.from(new Set(participantIds)).slice(
+    0,
+    VALIDATION_CONSTANTS.PARTICIPANTS_MAX
+  );
+  if (bounded.length === 0) return;
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId), {
+      participantIds: bounded,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
+  }
+}
+
+export async function leaveGroupConversation(
+  conversationId: string,
+  currentParticipantIds: string[],
+  uid: string
+): Promise<void> {
+  const nextIds = currentParticipantIds.filter((id) => id !== uid);
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId), {
+      participantIds: nextIds,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `conversations/${conversationId}`);
+  }
+}
+
+export async function deleteConversation(conversationId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'conversations', conversationId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `conversations/${conversationId}`);
+  }
+}
