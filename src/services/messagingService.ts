@@ -1,4 +1,5 @@
 import {
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -25,8 +26,69 @@ import type {
   Conversation,
   DirectoryProfile,
   Message,
+  MessageAttachment,
+  MessageDeliveryStatus,
   ReactionsMap,
 } from '../types/messaging';
+
+export function getMessageDeliveryInfo(
+  message: Pick<Message, 'senderId' | 'deliveredTo' | 'readBy'>,
+  participantIds: string[]
+): { status: MessageDeliveryStatus; label: string } {
+  const others = participantIds.filter((id) => id !== message.senderId);
+  if (others.length === 0) {
+    return { status: 'read', label: 'Note enregistrée' };
+  }
+
+  const readCount = others.filter((id) => message.readBy?.includes(id)).length;
+  if (readCount > 0) {
+    if (others.length === 1) {
+      return { status: 'read', label: 'Message lu' };
+    }
+    return {
+      status: 'read',
+      label: readCount === others.length ? 'Lu par tous' : `Lu par ${readCount}/${others.length}`,
+    };
+  }
+
+  const deliveredCount = others.filter((id) => message.deliveredTo?.includes(id)).length;
+  if (deliveredCount > 0) {
+    if (others.length === 1) {
+      return { status: 'delivered', label: 'Message reçu' };
+    }
+    return {
+      status: 'delivered',
+      label:
+        deliveredCount === others.length
+          ? 'Reçu par tous'
+          : `Reçu par ${deliveredCount}/${others.length}`,
+    };
+  }
+
+  return { status: 'sent', label: 'Message envoyé' };
+}
+
+export function getConversationLastMessageStatus(
+  conv: Conversation,
+  currentUid: string
+): { status: MessageDeliveryStatus; label: string } | null {
+  if (!conv.lastMessageText || conv.lastMessageSenderId !== currentUid) {
+    return null;
+  }
+  const others = conv.participantIds.filter((id) => id !== currentUid);
+  if (others.length === 0) {
+    return { status: 'read', label: 'Note enregistrée' };
+  }
+  const readCount = others.filter((id) => conv.lastMessageReadBy?.includes(id)).length;
+  if (readCount > 0) {
+    return { status: 'read', label: 'Message lu' };
+  }
+  const deliveredCount = others.filter((id) => conv.lastMessageDeliveredTo?.includes(id)).length;
+  if (deliveredCount > 0) {
+    return { status: 'delivered', label: 'Message reçu' };
+  }
+  return { status: 'sent', label: 'Message envoyé' };
+}
 
 export function subscribeToDirectory(
   onUpdate: (profiles: DirectoryProfile[]) => void
@@ -137,6 +199,8 @@ export async function createDirectConversation(
       participantIds,
       lastMessageText: '',
       lastMessageSenderId: '',
+      lastMessageDeliveredTo: [],
+      lastMessageReadBy: [],
       lastMessageAt: serverTimestamp(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -170,6 +234,8 @@ export async function createGroupConversation(
       participantIds: uniqueMembers,
       lastMessageText: '',
       lastMessageSenderId: '',
+      lastMessageDeliveredTo: [],
+      lastMessageReadBy: [],
       lastMessageAt: serverTimestamp(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -185,10 +251,11 @@ export async function sendMessage(
   senderId: string,
   senderNameInput: string,
   textInput: string,
-  replyTo?: { id: string; text: string; senderName: string } | null
+  replyTo?: { id: string; text: string; senderName: string } | null,
+  attachment?: MessageAttachment | null
 ): Promise<void> {
   const text = sanitizeString(textInput, VALIDATION_CONSTANTS.MESSAGE_TEXT_MAX_LENGTH);
-  if (!text) return;
+  if (!text && !attachment) return;
 
   const senderName = sanitizeDisplayName(senderNameInput, 'Utilisateur');
   const msgRef = doc(collection(db, 'conversations', conversationId, 'messages'));
@@ -201,18 +268,43 @@ export async function sendMessage(
     senderId,
     senderName,
     text,
+    deliveredTo: [senderId],
+    readBy: [senderId],
     edited: false,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
+  if (attachment) {
+    msgPayload.attachmentName = sanitizeString(
+      attachment.attachmentName,
+      VALIDATION_CONSTANTS.ATTACHMENT_NAME_MAX_LENGTH
+    );
+    msgPayload.attachmentType = sanitizeString(
+      attachment.attachmentType,
+      VALIDATION_CONSTANTS.ATTACHMENT_TYPE_MAX_LENGTH
+    );
+    msgPayload.attachmentSize = Math.min(
+      VALIDATION_CONSTANTS.ATTACHMENT_SIZE_MAX,
+      Math.max(1, Math.round(attachment.attachmentSize))
+    );
+    msgPayload.attachmentData = attachment.attachmentData.slice(
+      0,
+      VALIDATION_CONSTANTS.ATTACHMENT_DATA_MAX_LENGTH
+    );
+  }
+
   if (replyTo) {
     msgPayload.replyToId = sanitizeString(replyTo.id, VALIDATION_CONSTANTS.ID_MAX_LENGTH);
-    msgPayload.replyToText = sanitizeString(replyTo.text, VALIDATION_CONSTANTS.REPLY_TEXT_MAX_LENGTH);
+    msgPayload.replyToText = sanitizeString(
+      replyTo.text || 'Pièce jointe',
+      VALIDATION_CONSTANTS.REPLY_TEXT_MAX_LENGTH
+    );
     msgPayload.replyToSenderName = sanitizeDisplayName(replyTo.senderName, 'Utilisateur');
   }
 
-  const previewText = sanitizeString(text, VALIDATION_CONSTANTS.LAST_MESSAGE_TEXT_MAX_LENGTH);
+  const rawPreview = text || (attachment ? `📎 ${attachment.attachmentName}` : '');
+  const previewText = sanitizeString(rawPreview, VALIDATION_CONSTANTS.LAST_MESSAGE_TEXT_MAX_LENGTH);
 
   try {
     const batch = writeBatch(db);
@@ -220,12 +312,78 @@ export async function sendMessage(
     batch.update(convRef, {
       lastMessageText: previewText,
       lastMessageSenderId: senderId,
+      lastMessageDeliveredTo: [senderId],
+      lastMessageReadBy: [senderId],
       lastMessageAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `conversations/${conversationId}/messages/${msgId}`);
+    handleFirestoreError(
+      error,
+      OperationType.WRITE,
+      `conversations/${conversationId}/messages/${msgId}`
+    );
+  }
+}
+
+export async function acknowledgeConversationDelivered(
+  conversationId: string,
+  uid: string
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'conversations', conversationId), {
+      lastMessageDeliveredTo: arrayUnion(uid),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal background receipt update
+  }
+}
+
+export async function acknowledgeMessagesReceipt(
+  conversationId: string,
+  uid: string,
+  messages: Message[],
+  conversation: Conversation | null
+): Promise<void> {
+  const pendingMsgs = messages.filter(
+    (m) =>
+      m.senderId !== uid &&
+      (!m.deliveredTo?.includes(uid) || !m.readBy?.includes(uid))
+  );
+
+  const needsConvUpdate = Boolean(
+    conversation &&
+      conversation.lastMessageSenderId &&
+      conversation.lastMessageSenderId !== uid &&
+      (!conversation.lastMessageDeliveredTo?.includes(uid) ||
+        !conversation.lastMessageReadBy?.includes(uid))
+  );
+
+  if (pendingMsgs.length === 0 && !needsConvUpdate) {
+    return;
+  }
+
+  try {
+    const batch = writeBatch(db);
+    for (const msg of pendingMsgs.slice(0, 100)) {
+      batch.update(doc(db, 'conversations', conversationId, 'messages', msg.id), {
+        deliveredTo: arrayUnion(uid),
+        readBy: arrayUnion(uid),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (needsConvUpdate) {
+      batch.update(doc(db, 'conversations', conversationId), {
+        lastMessageDeliveredTo: arrayUnion(uid),
+        lastMessageReadBy: arrayUnion(uid),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch {
+    // Non-fatal background receipt update
   }
 }
 
@@ -278,11 +436,17 @@ export async function deleteMessage(
     if (isLatestMessage) {
       const batch = writeBatch(db);
       batch.delete(msgRef);
+      const prevPreview = previousMessage
+        ? previousMessage.text || (previousMessage.attachmentName ? `📎 ${previousMessage.attachmentName}` : '')
+        : '';
       batch.update(doc(db, 'conversations', conversationId), {
-        lastMessageText: previousMessage
-          ? sanitizeString(previousMessage.text, VALIDATION_CONSTANTS.LAST_MESSAGE_TEXT_MAX_LENGTH)
-          : '',
+        lastMessageText: sanitizeString(
+          prevPreview,
+          VALIDATION_CONSTANTS.LAST_MESSAGE_TEXT_MAX_LENGTH
+        ),
         lastMessageSenderId: '',
+        lastMessageDeliveredTo: [],
+        lastMessageReadBy: [],
         lastMessageAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });

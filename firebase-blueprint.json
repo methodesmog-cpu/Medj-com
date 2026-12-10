@@ -26,6 +26,11 @@
           "type": "string",
           "maxLength": 500
         },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^(|[0-9+()\\s.-]{6,24})$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -60,6 +65,14 @@
         "bio": {
           "type": "string",
           "maxLength": 160
+        },
+        "hasPhone": {
+          "type": "boolean"
+        },
+        "phoneHash": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(|[a-f0-9]{64})$"
         },
         "isDiscoverable": {
           "type": "boolean"
@@ -112,6 +125,14 @@
         "lastMessageSenderId": {
           "type": "string",
           "maxLength": 128
+        },
+        "lastMessageDeliveredTo": {
+          "type": "array",
+          "description": "Bounded list of participant UIDs who received the latest message."
+        },
+        "lastMessageReadBy": {
+          "type": "array",
+          "description": "Bounded list of participant UIDs who read the latest message."
         },
         "lastMessageAt": {
           "type": "string",
@@ -168,8 +189,31 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1,
+          "minLength": 0,
           "maxLength": 2000
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "attachmentType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "attachmentSize": {
+          "type": "integer"
+        },
+        "attachmentData": {
+          "type": "string",
+          "maxLength": 420000
+        },
+        "deliveredTo": {
+          "type": "array",
+          "description": "Bounded list of participant UIDs who received the message."
+        },
+        "readBy": {
+          "type": "array",
+          "description": "Bounded list of participant UIDs who read the message."
         },
         "replyToId": {
           "type": "string",

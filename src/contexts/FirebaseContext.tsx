@@ -14,7 +14,9 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
+  hashPhoneNumber,
   sanitizeDisplayName,
+  sanitizePhoneNumber,
   sanitizePhotoUrl,
   sanitizeString,
   VALIDATION_CONSTANTS,
@@ -25,11 +27,17 @@ interface FirebaseContextValue {
   authReady: boolean;
   user: User | null;
   profile: DirectoryProfile | null;
+  phoneNumber: string;
   authError: string | null;
   isSigningIn: boolean;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
-  updateProfileInfo: (displayName: string, bio: string, isDiscoverable: boolean) => Promise<void>;
+  updateProfileInfo: (
+    displayName: string,
+    bio: string,
+    phoneNumber: string,
+    isDiscoverable: boolean
+  ) => Promise<void>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -38,6 +46,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<DirectoryProfile | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
 
@@ -60,13 +69,16 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           uid,
           email,
           displayName,
+          phoneNumber: '',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
         if (photoURL) payload.photoURL = photoURL;
         await setDoc(privateRef, payload);
+        setPhoneNumber('');
       } else {
         const existing = privateSnap.data();
+        setPhoneNumber(typeof existing.phoneNumber === 'string' ? existing.phoneNumber : '');
         if (
           existing.email !== email ||
           existing.displayName !== displayName ||
@@ -95,6 +107,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
           uid,
           displayName,
           bio: '',
+          hasPhone: false,
+          phoneHash: '',
           isDiscoverable: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -123,6 +137,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         });
       } else {
         setProfile(null);
+        setPhoneNumber('');
       }
     });
     return unsubscribe;
@@ -147,19 +162,46 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     await signOut(auth);
     setProfile(null);
+    setPhoneNumber('');
   }, []);
 
   const updateProfileInfo = useCallback(
-    async (displayNameInput: string, bioInput: string, isDiscoverable: boolean) => {
+    async (
+      displayNameInput: string,
+      bioInput: string,
+      phoneInput: string,
+      isDiscoverable: boolean
+    ) => {
       if (!user) return;
       const uid = user.uid;
-      const displayName = sanitizeDisplayName(displayNameInput, profile?.displayName ?? 'Utilisateur');
+      const displayName = sanitizeDisplayName(
+        displayNameInput,
+        profile?.displayName ?? 'Utilisateur'
+      );
       const bio = sanitizeString(bioInput, VALIDATION_CONSTANTS.BIO_MAX_LENGTH);
+      const cleanPhone = sanitizePhoneNumber(phoneInput);
+      const phoneHash = cleanPhone ? await hashPhoneNumber(cleanPhone) : '';
+      const hasPhone = Boolean(cleanPhone);
+
+      const privateRef = doc(db, 'users', uid);
+      try {
+        await updateDoc(privateRef, {
+          displayName,
+          phoneNumber: cleanPhone,
+          updatedAt: serverTimestamp(),
+        });
+        setPhoneNumber(cleanPhone);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+      }
+
       const directoryRef = doc(db, 'directory', uid);
       try {
         await updateDoc(directoryRef, {
           displayName,
           bio,
+          hasPhone,
+          phoneHash,
           isDiscoverable,
           updatedAt: serverTimestamp(),
         });
@@ -169,6 +211,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
                 ...prev,
                 displayName,
                 bio,
+                hasPhone,
+                phoneHash,
                 isDiscoverable,
               }
             : prev
@@ -186,6 +230,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         authReady,
         user,
         profile,
+        phoneNumber,
         authError,
         isSigningIn,
         signInWithGoogle,

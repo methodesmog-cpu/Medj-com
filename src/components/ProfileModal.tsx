@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LogOut, X } from 'lucide-react';
+import { LogOut, Phone, ShieldCheck, X } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { VALIDATION_CONSTANTS } from '../lib/validation';
 import { Avatar } from './Avatar';
@@ -9,23 +9,28 @@ interface ProfileModalProps {
 }
 
 export function ProfileModal({ onClose }: ProfileModalProps) {
-  const { user, profile, updateProfileInfo, signOutUser } = useFirebase();
+  const { user, profile, phoneNumber: savedPhone, updateProfileInfo, signOutUser } = useFirebase();
   const [displayName, setDisplayName] = useState(
     profile?.displayName ?? user?.displayName ?? ''
   );
   const [bio, setBio] = useState(profile?.bio ?? '');
+  const [phoneInput, setPhoneInput] = useState(savedPhone ?? '');
   const [isDiscoverable, setIsDiscoverable] = useState(profile?.isDiscoverable ?? true);
   const [isSaving, setIsSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!displayName.trim()) return;
     setIsSaving(true);
     setSavedNotice(false);
+    setErrorMsg(null);
     try {
-      await updateProfileInfo(displayName, bio, isDiscoverable);
+      await updateProfileInfo(displayName, bio, phoneInput, isDiscoverable);
       setSavedNotice(true);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Impossible de mettre à jour le profil.');
     } finally {
       setIsSaving(false);
     }
@@ -81,8 +86,32 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
               maxLength={VALIDATION_CONSTANTS.DISPLAY_NAME_MAX_LENGTH}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 text-slate-900 dark:text-white"
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="profile-phone" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Numéro de téléphone (optionnel)
+            </label>
+            <div className="relative">
+              <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="profile-phone"
+                type="tel"
+                maxLength={VALIDATION_CONSTANTS.PHONE_MAX_LENGTH}
+                value={phoneInput}
+                onChange={(e) => setPhoneInput(e.target.value)}
+                placeholder="Ex. +33 6 12 34 56 78 ou +213 555 12 34 56"
+                className="w-full pl-9 pr-3 py-2 text-sm font-mono-tabular bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
+              />
+            </div>
+            <p className="flex items-start gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              <ShieldCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0 mt-0.5" />
+              <span>
+                Votre numéro reste privé. Seule une empreinte sécurisée permet à vos contacts de vous retrouver s&apos;ils le connaissent déjà.
+              </span>
+            </p>
           </div>
 
           <div className="space-y-1.5">
@@ -96,7 +125,7 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               placeholder="Ex. Designer produit, disponible"
-              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 text-slate-900 dark:text-white"
+              className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
             />
           </div>
 
@@ -105,20 +134,26 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
               type="checkbox"
               checked={isDiscoverable}
               onChange={(e) => setIsDiscoverable(e.target.checked)}
-              className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+              className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
             />
             <div className="space-y-0.5">
               <span className="block text-sm font-medium text-slate-900 dark:text-white">
                 Apparaître dans l&apos;annuaire
               </span>
               <span className="block text-xs text-slate-500 dark:text-slate-400">
-                Permet aux autres membres de démarrer une discussion avec vous. Votre e-mail reste privé.
+                Permet aux autres membres de démarrer une discussion avec vous. Votre e-mail et votre numéro restent privés.
               </span>
             </div>
           </label>
 
+          {errorMsg && (
+            <p className="text-xs font-medium text-red-600 dark:text-red-400">
+              {errorMsg}
+            </p>
+          )}
+
           {savedNotice && (
-            <p className="text-xs font-medium text-green-600 dark:text-green-400">
+            <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
               Profil mis à jour avec succès.
             </p>
           )}
@@ -144,7 +179,7 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
               <button
                 type="submit"
                 disabled={isSaving || !displayName.trim()}
-                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
               >
                 {isSaving ? 'Enregistrement...' : 'Enregistrer'}
               </button>

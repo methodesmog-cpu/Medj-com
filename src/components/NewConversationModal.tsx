@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Check, MessageSquarePlus, Search, Users, X } from 'lucide-react';
-import { VALIDATION_CONSTANTS } from '../lib/validation';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, MessageSquarePlus, Phone, Search, Users, X } from 'lucide-react';
+import { hashPhoneNumber, normalizePhoneDigits, VALIDATION_CONSTANTS } from '../lib/validation';
 import type { Conversation, DirectoryProfile } from '../types/messaging';
 import { Avatar } from './Avatar';
 
@@ -22,21 +22,38 @@ export function NewConversationModal({
 }: NewConversationModalProps) {
   const [mode, setMode] = useState<'direct' | 'group'>('direct');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchPhoneHash, setSearchPhoneHash] = useState('');
   const [groupTitle, setGroupTitle] = useState('');
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const digits = normalizePhoneDigits(searchQuery);
+    if (digits.length >= 6) {
+      void hashPhoneNumber(searchQuery).then((h) => {
+        if (active) setSearchPhoneHash(h);
+      });
+    } else {
+      setSearchPhoneHash('');
+    }
+    return () => {
+      active = false;
+    };
+  }, [searchQuery]);
 
   const otherUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return directory.filter((p) => {
       if (p.uid === currentUid) return false;
       if (!q) return true;
-      return (
+      const matchesText =
         p.displayName.toLowerCase().includes(q) ||
-        (p.bio ?? '').toLowerCase().includes(q)
-      );
+        (p.bio ?? '').toLowerCase().includes(q);
+      const matchesPhone = Boolean(searchPhoneHash && p.phoneHash && p.phoneHash === searchPhoneHash);
+      return matchesText || matchesPhone;
     });
-  }, [directory, currentUid, searchQuery]);
+  }, [directory, currentUid, searchQuery, searchPhoneHash]);
 
   const selfProfile = useMemo(
     () => directory.find((p) => p.uid === currentUid),
@@ -133,8 +150,8 @@ export function NewConversationModal({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Rechercher un membre..."
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 text-slate-900 dark:text-white"
+                placeholder="Rechercher par nom ou numéro de téléphone..."
+                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
               />
             </div>
 
@@ -157,11 +174,11 @@ export function NewConversationModal({
                         Notes personnelles
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        Espace privé pour vos mémos et liens
+                        Espace privé pour vos mémos et fichiers
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap shrink-0">
+                  <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 whitespace-nowrap shrink-0">
                     Ouvrir
                   </span>
                 </button>
@@ -173,36 +190,52 @@ export function NewConversationModal({
                     Aucun autre membre trouvé
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Dès qu&apos;un autre utilisateur se connecte avec son compte Google, il apparaîtra ici.
+                    Dès qu&apos;un autre utilisateur se connecte avec son compte Google (ou enregistre ce numéro), il apparaîtra ici.
                   </p>
                 </div>
               ) : (
-                otherUsers.map((person) => (
-                  <button
-                    key={person.uid}
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() => void handleSelectDirect(person)}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <Avatar name={person.displayName} photoURL={person.photoURL} size="md" />
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                          {person.displayName}
-                        </p>
-                        {person.bio && (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                            {person.bio}
-                          </p>
-                        )}
+                otherUsers.map((person) => {
+                  const matchedByPhone = Boolean(
+                    searchPhoneHash && person.phoneHash && person.phoneHash === searchPhoneHash
+                  );
+                  return (
+                    <button
+                      key={person.uid}
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => void handleSelectDirect(person)}
+                      className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Avatar name={person.displayName} photoURL={person.photoURL} size="md" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                              {person.displayName}
+                            </p>
+                            {person.hasPhone && (
+                              <span
+                                title="Numéro de téléphone enregistré"
+                                className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 shrink-0"
+                              >
+                                <Phone className="w-3 h-3" />
+                                {matchedByPhone && <span>Numéro trouvé</span>}
+                              </span>
+                            )}
+                          </div>
+                          {person.bio && (
+                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                              {person.bio}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                    <span className="text-xs font-medium text-blue-600 dark:text-blue-400 whitespace-nowrap shrink-0">
-                      Écrire
-                    </span>
-                  </button>
-                ))
+                      <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 whitespace-nowrap shrink-0">
+                        Écrire
+                      </span>
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>
@@ -220,7 +253,7 @@ export function NewConversationModal({
                 value={groupTitle}
                 onChange={(e) => setGroupTitle(e.target.value)}
                 placeholder="Ex. Projet Architecture, Équipe Design..."
-                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 text-slate-900 dark:text-white"
+                className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
               />
             </div>
 
@@ -256,7 +289,7 @@ export function NewConversationModal({
                         <div
                           className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
                             isSelected
-                              ? 'bg-blue-600 border-blue-600 text-white'
+                              ? 'bg-indigo-600 border-indigo-600 text-white'
                               : 'border-slate-300 dark:border-slate-700'
                           }`}
                         >
@@ -280,7 +313,7 @@ export function NewConversationModal({
               <button
                 type="submit"
                 disabled={isSubmitting || !groupTitle.trim()}
-                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
               >
                 {isSubmitting ? 'Création...' : 'Créer le salon'}
               </button>

@@ -1,11 +1,11 @@
-# Spécification de sécurité Firestore — Liaison
+# Spécification de sécurité Firestore — MEDJ-COM
 
 ## Invariants de données
 
-1. **Isolation des PII (`/users/{userId}`)**: Aucun utilisateur ne peut lire ou lister le document `/users/{userId}` d'un autre utilisateur. Seul le propriétaire (`request.auth.uid == userId`) peut le lire ou le modifier.
-2. **Annuaire public sans PII (`/directory/{userId}`)**: Contient uniquement le nom affiché, l'avatar éventuel, la bio et `isDiscoverable`. Aucune adresse e-mail n'est stockée dans `/directory`.
-3. **Appartenance aux conversations (`/conversations/{conversationId}`)**: Un utilisateur ne peut lire, lister ou modifier une conversation que si son `uid` figure dans `participantIds` (liste bornée entre 1 et 25 membres).
-4. **Master Gate sur les messages (`/conversations/{conversationId}/messages/{messageId}`)**: L'accès en lecture, création, modification ou suppression d'un message vérifie via `get()` que la conversation parente existe et que `request.auth.uid` fait partie de ses `participantIds`.
+1. **Isolation des PII (`/users/{userId}`)**: Aucun utilisateur ne peut lire ou lister le document `/users/{userId}` d'un autre utilisateur. L'e-mail et le numéro de téléphone (`phoneNumber`) y sont strictement isolés au propriétaire (`request.auth.uid == userId`).
+2. **Annuaire public sans PII (`/directory/{userId}`)**: Contient uniquement le nom affiché, l'avatar éventuel, la bio, `hasPhone` (booléen), `phoneHash` (empreinte SHA-256 non réversible pour recherche par numéro exact) et `isDiscoverable`. Aucune adresse e-mail ni numéro de téléphone en clair n'est stocké dans `/directory`.
+3. **Appartenance aux conversations (`/conversations/{conversationId}`)**: Un utilisateur ne peut lire, lister ou modifier une conversation que si son `uid` figure dans `participantIds` (liste bornée entre 1 et 25 membres). Les listes d'accusés `lastMessageDeliveredTo` et `lastMessageReadBy` sont également bornées à 25 UIDs.
+4. **Master Gate sur les messages (`/conversations/{conversationId}/messages/{messageId}`)**: L'accès en lecture, création, modification ou suppression d'un message vérifie via `get()` que la conversation parente existe et que `request.auth.uid` fait partie de ses `participantIds`. Les pièces jointes sont strictement bornées (`attachmentData` <= 420 Ko), et les accusés (`deliveredTo`, `readBy`) ne peuvent qu'ajouter le UID de l'utilisateur courant.
 5. **Intégrité d'auteur et horodatage serveur**: `senderId` et `createdBy` doivent correspondre strictement à `request.auth.uid` à la création et sont immuables. `createdAt` et `updatedAt` doivent valoir `request.time`.
 
 ## Les 12 charges malveillantes (« Dirty Dozen ») devant échouer avec PERMISSION_DENIED

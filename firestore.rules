@@ -36,10 +36,16 @@ service cloud.firestore {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
 
+    function isValidUidList(listVal) {
+      return listVal is list
+        && listVal.size() <= 25
+        && (listVal.size() == 0 || (listVal[0] is string && isValidId(listVal[0])));
+    }
+
     // 3. Validation Blueprints
     function isValidUserPrivate(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'phoneNumber', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == userId
         && data.uid == request.auth.uid
@@ -50,13 +56,18 @@ service cloud.firestore {
         && data.displayName.size() >= 1
         && data.displayName.size() <= 80
         && isOptionalString(data, 'photoURL', 500)
+        && (!( 'phoneNumber' in data ) || (
+          data.phoneNumber is string
+          && data.phoneNumber.size() <= 24
+          && data.phoneNumber.matches('^(|[0-9+()\\s.-]{6,24})$')
+        ))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
     function isValidDirectoryProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'isDiscoverable', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'bio', 'isDiscoverable', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'bio', 'hasPhone', 'phoneHash', 'isDiscoverable', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == userId
         && data.uid == request.auth.uid
@@ -65,6 +76,12 @@ service cloud.firestore {
         && data.displayName.size() <= 80
         && isOptionalString(data, 'photoURL', 500)
         && isOptionalString(data, 'bio', 160)
+        && (!( 'hasPhone' in data ) || data.hasPhone is bool)
+        && (!( 'phoneHash' in data ) || (
+          data.phoneHash is string
+          && data.phoneHash.size() <= 64
+          && data.phoneHash.matches('^(|[a-f0-9]{64})$')
+        ))
         && data.isDiscoverable is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -77,8 +94,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'type', 'title', 'createdBy', 'participantIds',
-          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
-          'createdAt', 'updatedAt'
+          'lastMessageText', 'lastMessageSenderId',
+          'lastMessageDeliveredTo', 'lastMessageReadBy',
+          'lastMessageAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.id == convId
@@ -96,6 +114,8 @@ service cloud.firestore {
         && data.lastMessageText is string
         && data.lastMessageText.size() <= 300
         && (!( 'lastMessageSenderId' in data ) || (data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128))
+        && (!( 'lastMessageDeliveredTo' in data ) || isValidUidList(data.lastMessageDeliveredTo))
+        && (!( 'lastMessageReadBy' in data ) || isValidUidList(data.lastMessageReadBy))
         && data.lastMessageAt is timestamp
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -121,6 +141,28 @@ service cloud.firestore {
         && isValidReactionList(reactions, '🙏');
     }
 
+    function isValidAttachment(data) {
+      let hasAny = ('attachmentName' in data) || ('attachmentType' in data) || ('attachmentSize' in data) || ('attachmentData' in data);
+      let hasAll = ('attachmentName' in data) && ('attachmentType' in data) && ('attachmentSize' in data) && ('attachmentData' in data);
+      return !hasAny || (
+        hasAll
+        && data.attachmentName is string
+        && data.attachmentName.size() >= 1
+        && data.attachmentName.size() <= 160
+        && data.attachmentType is string
+        && data.attachmentType.size() >= 3
+        && data.attachmentType.size() <= 100
+        && !(data.attachmentType in ['text/html', 'image/svg+xml', 'application/javascript', 'text/javascript'])
+        && data.attachmentSize is int
+        && data.attachmentSize >= 1
+        && data.attachmentSize <= 300000
+        && data.attachmentData is string
+        && data.attachmentData.size() >= 12
+        && data.attachmentData.size() <= 420000
+        && data.attachmentData[0:5] == 'data:'
+      );
+    }
+
     function isValidMessage(data, convId, msgId) {
       return data.keys().hasAll([
           'id', 'conversationId', 'senderId', 'senderName',
@@ -128,7 +170,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'conversationId', 'senderId', 'senderName',
-          'text', 'replyToId', 'replyToText', 'replyToSenderName',
+          'text', 'attachmentName', 'attachmentType', 'attachmentSize', 'attachmentData',
+          'deliveredTo', 'readBy',
+          'replyToId', 'replyToText', 'replyToSenderName',
           'reactions', 'edited', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -140,8 +184,11 @@ service cloud.firestore {
         && data.senderName.size() >= 1
         && data.senderName.size() <= 80
         && data.text is string
-        && data.text.size() >= 1
         && data.text.size() <= 2000
+        && isValidAttachment(data)
+        && (data.text.size() >= 1 || ('attachmentData' in data))
+        && (!( 'deliveredTo' in data ) || isValidUidList(data.deliveredTo))
+        && (!( 'readBy' in data ) || isValidUidList(data.readBy))
         && isOptionalString(data, 'replyToId', 128)
         && isOptionalString(data, 'replyToText', 200)
         && isOptionalString(data, 'replyToSenderName', 80)
@@ -230,7 +277,7 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'phoneNumber', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -248,7 +295,7 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'bio', 'isDiscoverable', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'bio', 'hasPhone', 'phoneHash', 'isDiscoverable', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -279,9 +326,23 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastMessageSenderId', 'lastMessageAt', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageSenderId',
+              'lastMessageDeliveredTo', 'lastMessageReadBy',
+              'lastMessageAt', 'updatedAt'
+            ])
             && incoming().lastMessageAt == request.time
             && (!( 'lastMessageSenderId' in incoming() ) || incoming().lastMessageSenderId == request.auth.uid || incoming().lastMessageSenderId == '')
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageDeliveredTo', 'lastMessageReadBy', 'updatedAt'])
+            && (!('lastMessageSenderId' in existing()) || existing().lastMessageSenderId != request.auth.uid)
+            && (!('lastMessageDeliveredTo' in existing()) || ('lastMessageDeliveredTo' in incoming() && incoming().lastMessageDeliveredTo.size() >= existing().lastMessageDeliveredTo.size()))
+            && (!('lastMessageReadBy' in existing()) || ('lastMessageReadBy' in incoming() && incoming().lastMessageReadBy.size() >= existing().lastMessageReadBy.size()))
+            && (
+              ('lastMessageDeliveredTo' in incoming() && request.auth.uid in incoming().lastMessageDeliveredTo) ||
+              ('lastMessageReadBy' in incoming() && request.auth.uid in incoming().lastMessageReadBy)
+            )
           ) ||
           (
             existing().type == 'group'
@@ -337,6 +398,16 @@ service cloud.firestore {
             ) ||
             (
               incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt'])
+            ) ||
+            (
+              existing().senderId != request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['deliveredTo', 'readBy', 'updatedAt'])
+              && (!('deliveredTo' in existing()) || ('deliveredTo' in incoming() && incoming().deliveredTo.size() >= existing().deliveredTo.size()))
+              && (!('readBy' in existing()) || ('readBy' in incoming() && incoming().readBy.size() >= existing().readBy.size()))
+              && (
+                ('deliveredTo' in incoming() && request.auth.uid in incoming().deliveredTo) ||
+                ('readBy' in incoming() && request.auth.uid in incoming().readBy)
+              )
             )
           );
 

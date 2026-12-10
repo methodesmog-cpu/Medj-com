@@ -2,11 +2,14 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type AllowedEmoji = '👍' | '❤️' | '😂' | '😮' | '🎉' | '🙏';
 
+export type MessageDeliveryStatus = 'sending' | 'sent' | 'delivered' | 'read';
+
 export interface UserPrivate {
   uid: string;
   email: string;
   displayName: string;
   photoURL?: string;
+  phoneNumber?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -16,6 +19,8 @@ export interface DirectoryProfile {
   displayName: string;
   photoURL?: string;
   bio?: string;
+  hasPhone?: boolean;
+  phoneHash?: string;
   isDiscoverable: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -31,6 +36,8 @@ export interface Conversation {
   participantIds: string[];
   lastMessageText: string;
   lastMessageSenderId?: string;
+  lastMessageDeliveredTo?: string[];
+  lastMessageReadBy?: string[];
   lastMessageAt: Timestamp;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -38,12 +45,25 @@ export interface Conversation {
 
 export type ReactionsMap = Partial<Record<AllowedEmoji, string[]>>;
 
+export interface MessageAttachment {
+  attachmentName: string;
+  attachmentType: string;
+  attachmentSize: number;
+  attachmentData: string;
+}
+
 export interface Message {
   id: string;
   conversationId: string;
   senderId: string;
   senderName: string;
   text: string;
+  attachmentName?: string;
+  attachmentType?: string;
+  attachmentSize?: number;
+  attachmentData?: string;
+  deliveredTo?: string[];
+  readBy?: string[];
   replyToId?: string;
   replyToText?: string;
   replyToSenderName?: string;
