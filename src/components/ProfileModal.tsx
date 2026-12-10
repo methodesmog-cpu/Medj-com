@@ -5,6 +5,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { VALIDATION_CONSTANTS } from '../lib/validation';
 import { Avatar } from './Avatar';
 import { LanguageSelector } from './LanguageSelector';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface ProfileModalProps {
   onClose: () => void;
@@ -80,8 +81,9 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
             </div>
           </div>
 
-          <div className="pt-1">
+          <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
             <LanguageSelector variant="inline" showFullNames />
+            <PWAInstallButton compact alwaysShowGuide />
           </div>
 
           <div className="space-y-1.5">

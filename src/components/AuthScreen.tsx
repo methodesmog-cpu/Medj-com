@@ -770,6 +770,10 @@ export function AuthScreen({ isDark, onToggleTheme }: AuthScreenProps) {
                 )}
 
                 <div id={RECAPTCHA_CONTAINER_ID} />
+
+                <div className="px-4 sm:px-7 py-3 bg-slate-50/80 dark:bg-[#131C2E]/80 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 empty:hidden">
+                  <PWAInstallButton compact alwaysShowGuide showGuideTrigger />
+                </div>
               </div>
             </div>
           </div>

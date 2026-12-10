@@ -841,7 +841,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             </button>
             <LanguageSelector variant="dropdown" />
             <div className="hidden sm:inline-flex">
-              <PWAInstallButton compact />
+              <PWAInstallButton compact alwaysShowGuide />
             </div>
             <button
               type="button"
@@ -875,8 +875,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
         {/* Search & Filter Bar */}
         <div className="p-3 space-y-2.5 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="sm:hidden flex justify-end empty:hidden">
-            <PWAInstallButton compact />
+          <div className="sm:hidden flex justify-start empty:hidden">
+            <PWAInstallButton compact alwaysShowGuide showGuideTrigger />
           </div>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1743,6 +1743,9 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                 >
                   <span>{t.personalNotes}</span>
                 </button>
+              </div>
+              <div className="pt-2 flex justify-center">
+                <PWAInstallButton alwaysShowGuide />
               </div>
             </div>
           </div>
