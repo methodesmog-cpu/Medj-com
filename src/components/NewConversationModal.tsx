@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, MessageSquarePlus, Phone, Search, Users, X } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 import { hashPhoneNumber, normalizePhoneDigits, VALIDATION_CONSTANTS } from '../lib/validation';
 import type { Conversation, DirectoryProfile } from '../types/messaging';
 import { Avatar } from './Avatar';
@@ -20,6 +21,7 @@ export function NewConversationModal({
   onCreateGroup,
   onClose,
 }: NewConversationModalProps) {
+  const { t } = useLanguage();
   const [mode, setMode] = useState<'direct' | 'group'>('direct');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchPhoneHash, setSearchPhoneHash] = useState('');
@@ -100,12 +102,12 @@ export function NewConversationModal({
       <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden flex flex-col max-h-[85vh]">
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <h2 id="new-conv-title" className="font-display text-base font-semibold text-slate-900 dark:text-white">
-            Nouvelle conversation
+            {t.newConversation}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer"
+            aria-label={t.close}
             className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -125,7 +127,7 @@ export function NewConversationModal({
               }`}
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />
-              <span>Discussion directe</span>
+              <span>{t.modeDirect}</span>
             </button>
             <button
               type="button"
@@ -137,7 +139,7 @@ export function NewConversationModal({
               }`}
             >
               <Users className="w-3.5 h-3.5" />
-              <span>Salon de groupe</span>
+              <span>{t.modeGroup}</span>
             </button>
           </div>
         </div>
@@ -145,13 +147,13 @@ export function NewConversationModal({
         {mode === 'direct' ? (
           <div className="p-5 flex-1 flex flex-col min-h-0 space-y-4">
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Rechercher par nom ou numéro de téléphone..."
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
+                placeholder={t.searchContactPlaceholder}
+                className="w-full ps-9 pe-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
               />
             </div>
 
@@ -161,7 +163,7 @@ export function NewConversationModal({
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => void handleSelectDirect(selfProfile)}
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left cursor-pointer"
+                  className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-start cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Avatar
@@ -171,15 +173,15 @@ export function NewConversationModal({
                     />
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                        Notes personnelles
+                        {t.personalNotes}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        Espace privé pour vos mémos et fichiers
+                        {t.personalNotesDesc}
                       </p>
                     </div>
                   </div>
                   <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 whitespace-nowrap shrink-0">
-                    Ouvrir
+                    {t.openBtn}
                   </span>
                 </button>
               )}
@@ -187,10 +189,10 @@ export function NewConversationModal({
               {otherUsers.length === 0 ? (
                 <div className="p-6 text-center space-y-1">
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    Aucun autre membre trouvé
+                    {t.noOtherMembers}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Dès qu&apos;un autre utilisateur se connecte avec son compte Google (ou enregistre ce numéro), il apparaîtra ici.
+                    {t.noOtherMembersHint}
                   </p>
                 </div>
               ) : (
@@ -204,7 +206,7 @@ export function NewConversationModal({
                       type="button"
                       disabled={isSubmitting}
                       onClick={() => void handleSelectDirect(person)}
-                      className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left cursor-pointer"
+                      className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-start cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <Avatar name={person.displayName} photoURL={person.photoURL} size="md" />
@@ -215,11 +217,11 @@ export function NewConversationModal({
                             </p>
                             {person.hasPhone && (
                               <span
-                                title="Numéro de téléphone enregistré"
+                                title={t.phoneFound}
                                 className="inline-flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400 shrink-0"
                               >
                                 <Phone className="w-3 h-3" />
-                                {matchedByPhone && <span>Numéro trouvé</span>}
+                                {matchedByPhone && <span>{t.phoneFound}</span>}
                               </span>
                             )}
                           </div>
@@ -231,7 +233,7 @@ export function NewConversationModal({
                         </div>
                       </div>
                       <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400 whitespace-nowrap shrink-0">
-                        Écrire
+                        {t.writeBtn}
                       </span>
                     </button>
                   );
@@ -243,7 +245,7 @@ export function NewConversationModal({
           <form onSubmit={(e) => void handleCreateGroup(e)} className="p-5 flex-1 flex flex-col min-h-0 space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="group-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                Nom du salon
+                {t.groupNameLabel}
               </label>
               <input
                 id="group-title"
@@ -252,7 +254,7 @@ export function NewConversationModal({
                 maxLength={VALIDATION_CONSTANTS.TITLE_MAX_LENGTH}
                 value={groupTitle}
                 onChange={(e) => setGroupTitle(e.target.value)}
-                placeholder="Ex. Projet Architecture, Équipe Design..."
+                placeholder={t.groupNamePlaceholder}
                 className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
               />
             </div>
@@ -260,15 +262,15 @@ export function NewConversationModal({
             <div className="flex-1 flex flex-col min-h-0 space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
                 <span className="font-medium text-slate-700 dark:text-slate-300">
-                  Participants ({selectedUids.length + 1}/{VALIDATION_CONSTANTS.PARTICIPANTS_MAX})
+                  {t.participantsCount} ({selectedUids.length + 1}/{VALIDATION_CONSTANTS.PARTICIPANTS_MAX})
                 </span>
-                <span>Vous êtes inclus automatiquement</span>
+                <span>{t.includedAuto}</span>
               </div>
 
               <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-lg">
                 {otherUsers.length === 0 ? (
                   <div className="p-5 text-center text-xs text-slate-500 dark:text-slate-400">
-                    Vous pouvez créer ce salon maintenant et ajouter des membres ultérieurement.
+                    {t.groupEmptyHint}
                   </div>
                 ) : (
                   otherUsers.map((person) => {
@@ -278,7 +280,7 @@ export function NewConversationModal({
                         key={person.uid}
                         type="button"
                         onClick={() => toggleMember(person.uid)}
-                        className="w-full px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-left cursor-pointer"
+                        className="w-full px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors text-start cursor-pointer"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <Avatar name={person.displayName} photoURL={person.photoURL} size="sm" />
@@ -308,14 +310,14 @@ export function NewConversationModal({
                 onClick={onClose}
                 className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
               >
-                Annuler
+                {t.cancel}
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting || !groupTitle.trim()}
                 className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
               >
-                {isSubmitting ? 'Création...' : 'Créer le salon'}
+                {isSubmitting ? t.creatingGroup : t.createGroupBtn}
               </button>
             </div>
           </form>

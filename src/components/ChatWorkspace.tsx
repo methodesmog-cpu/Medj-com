@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Camera,
   Check,
   CheckCheck,
   Clock,
+  Copy,
   FileText,
   Info,
   MessageCircle,
@@ -13,14 +15,18 @@ import {
   MicOff,
   Moon,
   Paperclip,
+  Pencil,
   Phone,
   PhoneIncoming,
   PhoneOff,
+  Plus,
+  Reply,
   Search,
   Send,
   Settings,
   Smile,
   Sun,
+  Trash2,
   User,
   Users,
   Video,
@@ -29,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   ALLOWED_EMOJIS,
   formatFileSize,
@@ -76,6 +83,7 @@ import { Avatar } from './Avatar';
 import { BrandLogo } from './BrandLogo';
 import { CallOverlay } from './CallOverlay';
 import { ConversationInfoDrawer } from './ConversationInfoDrawer';
+import { LanguageSelector } from './LanguageSelector';
 import { MessageBubble } from './MessageBubble';
 import { NewConversationModal } from './NewConversationModal';
 import { ProfileModal } from './ProfileModal';
@@ -87,7 +95,7 @@ interface ChatWorkspaceProps {
   onToggleTheme: () => void;
 }
 
-function formatConversationTime(conv: Conversation): string {
+function formatConversationTime(conv: Conversation, localeTag: string): string {
   const date = conv.lastMessageAt?.toDate?.();
   if (!date) return '';
   const now = new Date();
@@ -97,20 +105,25 @@ function formatConversationTime(conv: Conversation): string {
     date.getFullYear() === now.getFullYear();
 
   if (isToday) {
-    return date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    return date.toLocaleTimeString(localeTag, { hour: '2-digit', minute: '2-digit' });
   }
-  return date.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  return date.toLocaleDateString(localeTag, { day: 'numeric', month: 'short' });
 }
 
-function formatDateHeading(date: Date): string {
+function formatDateHeading(
+  date: Date,
+  localeTag: string,
+  todayLabel: string,
+  yesterdayLabel: string
+): string {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const target = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const diffDays = Math.round((today.getTime() - target.getTime()) / (1000 * 60 * 60 * 24));
 
-  if (diffDays === 0) return "Aujourd'hui";
-  if (diffDays === 1) return 'Hier';
-  return date.toLocaleDateString('fr-FR', {
+  if (diffDays === 0) return todayLabel;
+  if (diffDays === 1) return yesterdayLabel;
+  return date.toLocaleDateString(localeTag, {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
@@ -119,6 +132,7 @@ function formatDateHeading(date: Date): string {
 
 export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const { authReady, user, profile, phoneNumber } = useFirebase();
+  const { lang, t, option } = useLanguage();
   const uid = user?.uid ?? '';
 
   const [directory, setDirectory] = useState<DirectoryProfile[]>([]);
@@ -141,10 +155,16 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
   const [composerText, setComposerText] = useState('');
   const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [pendingAttachment, setPendingAttachment] = useState<MessageAttachment | null>(null);
   const [isPreparingAttachment, setIsPreparingAttachment] = useState(false);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
+  const [showSendMenu, setShowSendMenu] = useState(false);
+  const [confirmLastMsgDelete, setConfirmLastMsgDelete] = useState(false);
+  const [mobileActionMessage, setMobileActionMessage] = useState<Message | null>(null);
+  const [confirmMobileDelete, setConfirmMobileDelete] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState(false);
   const [isSending, setIsSending] = useState(false);
 
   const [activeCallFromDb, setActiveCallFromDb] = useState<CallSession | null>(null);
@@ -161,6 +181,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const deliveredConvCacheRef = useRef<Set<string>>(new Set());
   const initialConvHydratedRef = useRef(false);
@@ -239,20 +260,21 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
   const getConversationDisplay = (conv: Conversation) => {
     if (conv.type === 'group') {
+      const count = conv.participantIds.length;
       return {
         title: conv.title,
         photoURL: undefined,
         isGroup: true,
-        subtitle: `${conv.participantIds.length} participant${conv.participantIds.length > 1 ? 's' : ''}`,
+        subtitle: `${count} ${count > 1 ? t.participantPlural : t.participantSingular}`,
       };
     }
 
     if (conv.participantIds.length === 1) {
       return {
-        title: 'Notes personnelles',
+        title: t.personalNotes,
         photoURL: profile?.photoURL ?? user?.photoURL ?? undefined,
         isGroup: false,
-        subtitle: 'Espace personnel',
+        subtitle: t.personalSpace,
       };
     }
 
@@ -262,7 +284,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       title: otherProfile?.displayName ?? conv.title,
       photoURL: otherProfile?.photoURL,
       isGroup: false,
-      subtitle: otherProfile?.bio || 'Discussion directe',
+      subtitle: otherProfile?.bio || t.directChatLabel,
     };
   };
 
@@ -372,7 +394,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     if (!uid) return;
     const selfProf: DirectoryProfile = profile ?? {
       uid,
-      displayName: sanitizeDisplayName(user?.displayName, 'Moi'),
+      displayName: sanitizeDisplayName(user?.displayName, t.you),
       photoURL: user?.photoURL ?? undefined,
       isDiscoverable: true,
       createdAt: conversations[0]?.createdAt,
@@ -390,7 +412,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       setPendingAttachment(prepared);
     } catch (err) {
       setAttachmentNotice(
-        err instanceof Error ? err.message : 'Impossible de joindre ce fichier.'
+        err instanceof Error ? err.message : t.attachFailed
       );
     } finally {
       setIsPreparingAttachment(false);
@@ -420,13 +442,64 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     }
   };
 
+  const latestMessage = useMemo(
+    () => (messages.length > 0 ? messages[messages.length - 1] : null),
+    [messages]
+  );
+
+  const latestOwnMessage = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].senderId === uid) return messages[i];
+    }
+    return null;
+  }, [messages, uid]);
+
+  const startEditingInComposer = (msg: Message) => {
+    if (msg.senderId !== uid) return;
+    setEditingMessage(msg);
+    setReplyTo(null);
+    setPendingAttachment(null);
+    setAttachmentNotice(null);
+    setShowSendMenu(false);
+    setShowComposerEmoji(false);
+    setMobileActionMessage(null);
+    setConfirmMobileDelete(false);
+    setComposerText(msg.text);
+    setTimeout(() => {
+      composerRef.current?.focus();
+    }, 30);
+  };
+
+  const cancelEditingInComposer = () => {
+    setEditingMessage(null);
+    setComposerText('');
+  };
+
   const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!activeConvId || !uid || isSending || isPreparingAttachment) return;
     const trimmed = composerText.trim();
+
+    if (editingMessage) {
+      if (!trimmed) return;
+      setIsSending(true);
+      const targetMsg = editingMessage;
+      setEditingMessage(null);
+      setComposerText('');
+      setShowComposerEmoji(false);
+      setShowSendMenu(false);
+      try {
+        await handleEditMessage(targetMsg.id, trimmed);
+      } finally {
+        setIsSending(false);
+        composerRef.current?.focus();
+      }
+      return;
+    }
+
     if (!trimmed && !pendingAttachment) return;
 
-    const senderName = profile?.displayName ?? user?.displayName ?? 'Utilisateur';
+    const senderName = profile?.displayName ?? user?.displayName ?? t.userFallback;
     setIsSending(true);
     setComposerText('');
     const currentReply = replyTo;
@@ -435,6 +508,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     setPendingAttachment(null);
     setAttachmentNotice(null);
     setShowComposerEmoji(false);
+    setShowSendMenu(false);
 
     try {
       await sendMessage(
@@ -481,6 +555,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     const idx = messages.findIndex((m) => m.id === messageId);
     const isLatest = idx === messages.length - 1;
     const previousMsg = idx > 0 ? messages[idx - 1] : null;
+    if (editingMessage?.id === messageId) {
+      setEditingMessage(null);
+      setComposerText('');
+    }
     await deleteMessage(activeConvId, messageId, previousMsg, isLatest);
   };
 
@@ -515,17 +593,17 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     };
     const SpeechRec = win.SpeechRecognition ?? win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setDictationNotice('La dictée vocale n’est pas prise en charge par ce navigateur. Utilisez Chrome ou Edge, ou lancez un appel audio.');
+      setDictationNotice(t.dictationUnsupported);
       return;
     }
 
     try {
       // Request microphone permission cleanly first
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((t) => t.stop());
+      stream.getTracks().forEach((tr) => tr.stop());
 
       const recognition = new SpeechRec();
-      recognition.lang = 'fr-FR';
+      recognition.lang = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
       recognition.continuous = false;
       recognition.interimResults = false;
 
@@ -539,7 +617,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
       recognition.onerror = (ev) => {
         if (ev.error === 'not-allowed') {
-          setDictationNotice('Autorisation microphone refusée par le navigateur.');
+          setDictationNotice(t.micDenied);
         }
         setIsDictating(false);
       };
@@ -553,7 +631,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       recognition.start();
       setIsDictating(true);
     } catch {
-      setDictationNotice("Impossible d'accéder au microphone. Vérifiez vos permissions.");
+      setDictationNotice(t.micUnavailable);
       setIsDictating(false);
     }
   };
@@ -564,8 +642,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     <div className="h-screen w-screen overflow-hidden flex bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
       {/* Desktop Compact Navigation Rail */}
       <nav
-        aria-label="Navigation principale"
-        className="hidden lg:flex w-[68px] border-r border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0B101B] flex-col items-center justify-between py-4 shrink-0"
+        aria-label={t.homeTooltip}
+        className="hidden lg:flex w-[68px] border-e border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0B101B] flex-col items-center justify-between py-4 shrink-0"
       >
         <div className="flex flex-col items-center gap-6">
           <button
@@ -575,7 +653,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
               setFilterType('all');
             }}
             title="MEDJ-COM"
-            aria-label="Accueil MEDJ-COM"
+            aria-label={t.homeTooltip}
             className="cursor-pointer transition-transform hover:scale-105"
           >
             <BrandLogo size="md" iconOnly />
@@ -585,8 +663,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             <button
               type="button"
               onClick={() => setFilterType('all')}
-              title="Toutes les discussions"
-              aria-label="Toutes les discussions"
+              title={t.allChats}
+              aria-label={t.allChats}
               className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
                 filterType === 'all'
                   ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400'
@@ -599,8 +677,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             <button
               type="button"
               onClick={() => setFilterType('direct')}
-              title="Messages directs"
-              aria-label="Messages directs"
+              title={t.directMessages}
+              aria-label={t.directMessages}
               className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
                 filterType === 'direct'
                   ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400'
@@ -613,8 +691,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             <button
               type="button"
               onClick={() => setFilterType('group')}
-              title="Salons de groupe"
-              aria-label="Salons de groupe"
+              title={t.groupRooms}
+              aria-label={t.groupRooms}
               className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
                 filterType === 'group'
                   ? 'bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400'
@@ -627,8 +705,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             <button
               type="button"
               onClick={() => setShowNewModal(true)}
-              title="Nouvelle conversation"
-              aria-label="Nouvelle conversation"
+              title={t.newConversation}
+              aria-label={t.newConversation}
               className="w-10 h-10 rounded-xl flex items-center justify-center bg-gradient-to-br from-indigo-600 to-blue-600 text-white hover:from-indigo-700 hover:to-blue-700 shadow-xs transition-all cursor-pointer mt-2"
             >
               <MessageSquarePlus className="w-4 h-4" />
@@ -640,8 +718,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           <button
             type="button"
             onClick={() => setShowSoundModal(true)}
-            aria-label="Sons et notifications"
-            title="Sons et notifications"
+            aria-label={t.soundsAndNotifs}
+            title={t.soundsAndNotifs}
             className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
               soundPrefs.preset === 'silencieux'
                 ? 'text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800/70'
@@ -658,8 +736,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           <button
             type="button"
             onClick={onToggleTheme}
-            aria-label={isDark ? 'Passer au thème clair' : 'Passer au thème sombre'}
-            title={isDark ? 'Thème clair' : 'Thème sombre'}
+            aria-label={isDark ? t.themeLight : t.themeDark}
+            title={isDark ? t.themeLightTitle : t.themeDarkTitle}
             className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
           >
             {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -668,12 +746,12 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           <button
             type="button"
             onClick={() => setShowProfileModal(true)}
-            title="Mon profil"
-            aria-label="Mon profil"
+            title={t.myProfile}
+            aria-label={t.myProfile}
             className="rounded-full ring-2 ring-transparent hover:ring-indigo-500/40 transition-all cursor-pointer"
           >
             <Avatar
-              name={profile?.displayName ?? user?.displayName ?? 'Utilisateur'}
+              name={profile?.displayName ?? user?.displayName ?? t.userFallback}
               photoURL={profile?.photoURL ?? user?.photoURL ?? undefined}
               size="sm"
             />
@@ -685,11 +763,11 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       <aside
         className={`${
           activeConvId ? 'hidden md:flex' : 'flex'
-        } w-full md:w-80 lg:w-[320px] border-r border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1623] flex-col shrink-0 h-full`}
+        } w-full md:w-80 lg:w-[320px] border-e border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1623] flex-col shrink-0 h-full`}
       >
         {/* Sidebar Top Header */}
-        <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-3">
-          <div className="lg:hidden">
+        <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2">
+          <div className="lg:hidden min-w-0">
             <BrandLogo size="sm" />
           </div>
           <div className="hidden lg:flex items-center gap-2 min-w-0">
@@ -699,12 +777,13 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <LanguageSelector variant="dropdown" />
             <PWAInstallButton compact />
             <button
               type="button"
               onClick={() => setShowSoundModal(true)}
-              aria-label="Sons et notifications"
-              title="Sons et notifications"
+              aria-label={t.soundsAndNotifs}
+              title={t.soundsAndNotifs}
               className={`lg:hidden p-2 rounded-xl transition-colors cursor-pointer ${
                 soundPrefs.preset === 'silencieux'
                   ? 'text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -720,8 +799,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             <button
               type="button"
               onClick={onToggleTheme}
-              aria-label={isDark ? 'Passer au thème clair' : 'Passer au thème sombre'}
-              title={isDark ? 'Thème clair' : 'Thème sombre'}
+              aria-label={isDark ? t.themeLight : t.themeDark}
+              title={isDark ? t.themeLightTitle : t.themeDarkTitle}
               className="lg:hidden p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -729,8 +808,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             <button
               type="button"
               onClick={() => setShowProfileModal(true)}
-              aria-label="Mon profil"
-              title="Mon profil"
+              aria-label={t.myProfile}
+              title={t.myProfile}
               className="lg:hidden p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
             >
               <Settings className="w-4 h-4" />
@@ -738,11 +817,11 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             <button
               type="button"
               onClick={() => setShowNewModal(true)}
-              aria-label="Nouvelle conversation"
+              aria-label={t.newConversation}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl transition-all shadow-2xs whitespace-nowrap shrink-0 cursor-pointer"
             >
               <MessageSquarePlus className="w-3.5 h-3.5" />
-              <span>Nouveau</span>
+              <span>{t.newShort}</span>
             </button>
           </div>
         </div>
@@ -750,21 +829,21 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         {/* Search & Filter Bar */}
         <div className="p-3 space-y-2.5 border-b border-slate-200/80 dark:border-slate-800/80">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={sidebarSearch}
               onChange={(e) => setSidebarSearch(e.target.value)}
-              placeholder="Rechercher une discussion..."
-              className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#090D16] border border-slate-200/90 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
+              placeholder={t.searchPlaceholder}
+              className="w-full ps-9 pe-3 py-2 text-sm bg-slate-50 dark:bg-[#090D16] border border-slate-200/90 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
             />
           </div>
 
           <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-[#090D16] rounded-xl">
             {[
-              { id: 'all', label: 'Toutes' },
-              { id: 'direct', label: 'Directs' },
-              { id: 'group', label: 'Groupes' },
+              { id: 'all', label: t.filterAll },
+              { id: 'direct', label: t.filterDirect },
+              { id: 'group', label: t.filterGroup },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -787,10 +866,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           <div className="mx-3 mt-2.5 px-3 py-2.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-900/60 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-xs font-medium text-indigo-950 dark:text-indigo-200 truncate">
-                Ajoutez votre numéro de téléphone
+                {t.addPhoneBannerTitle}
               </p>
               <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80 truncate">
-                Pour être retrouvé par vos contacts
+                {t.addPhoneBannerDesc}
               </p>
             </div>
             <div className="flex items-center gap-1 shrink-0">
@@ -799,12 +878,12 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                 onClick={() => setShowProfileModal(true)}
                 className="px-2.5 py-1 text-[11px] font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
               >
-                Ajouter
+                {t.add}
               </button>
               <button
                 type="button"
                 onClick={() => setDismissPhonePrompt(true)}
-                aria-label="Masquer"
+                aria-label={t.hide}
                 className="p-1 text-indigo-500 hover:text-indigo-800 dark:hover:text-indigo-200 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -830,12 +909,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           ) : filteredConversations.length === 0 ? (
             <div className="p-6 text-center space-y-3">
               <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                {sidebarSearch.trim()
-                  ? 'Aucune discussion correspondante'
-                  : 'Aucune discussion pour le moment'}
+                {sidebarSearch.trim() ? t.noMatchingChats : t.noChatsYet}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Démarrez une discussion directe, créez un salon d&apos;équipe ou ouvrez vos notes personnelles.
+                {t.emptySidebarDesc}
               </p>
               {!sidebarSearch.trim() && (
                 <button
@@ -844,7 +921,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors cursor-pointer"
                 >
                   <MessageSquarePlus className="w-3.5 h-3.5" />
-                  <span>Démarrer une discussion</span>
+                  <span>{t.startChatBtn}</span>
                 </button>
               )}
             </div>
@@ -853,6 +930,13 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
               const disp = getConversationDisplay(conv);
               const isSelected = conv.id === activeConvId;
               const lastStatus = getConversationLastMessageStatus(conv, uid);
+              const statusLabel = lastStatus
+                ? lastStatus.status === 'sent'
+                  ? t.statusSent
+                  : lastStatus.status === 'delivered'
+                  ? t.statusDelivered
+                  : t.statusRead
+                : undefined;
               return (
                 <button
                   key={conv.id}
@@ -862,10 +946,14 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     setShowThreadSearch(false);
                     setThreadSearch('');
                     setReplyTo(null);
+                    setEditingMessage(null);
+                    setComposerText('');
                     setPendingAttachment(null);
                     setAttachmentNotice(null);
+                    setShowSendMenu(false);
+                    setMobileActionMessage(null);
                   }}
-                  className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                  className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-start transition-colors cursor-pointer ${
                     isSelected
                       ? 'bg-indigo-50/90 dark:bg-indigo-950/50'
                       : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
@@ -889,13 +977,13 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                         {disp.title}
                       </span>
                       <span className="font-mono-tabular text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
-                        {formatConversationTime(conv)}
+                        {formatConversationTime(conv, option.localeTag)}
                       </span>
                     </div>
                     <div className="flex items-center gap-1 mt-0.5 min-w-0">
                       {lastStatus && (
                         <span
-                          title={lastStatus.label}
+                          title={statusLabel}
                           className={`shrink-0 ${
                             lastStatus.status === 'read'
                               ? 'text-indigo-600 dark:text-indigo-400'
@@ -910,7 +998,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                         </span>
                       )}
                       <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {conv.lastMessageText || 'Aucun message envoyé'}
+                        {conv.lastMessageText || t.noMessageSent}
                       </p>
                     </div>
                   </div>
@@ -924,18 +1012,18 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         <button
           type="button"
           onClick={() => setShowProfileModal(true)}
-          className="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-left cursor-pointer"
+          className="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-start cursor-pointer"
         >
           <Avatar
-            name={profile?.displayName ?? user?.displayName ?? 'Utilisateur'}
+            name={profile?.displayName ?? user?.displayName ?? t.userFallback}
             photoURL={profile?.photoURL ?? user?.photoURL ?? undefined}
             size="sm"
           />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-              {profile?.displayName ?? user?.displayName ?? 'Utilisateur'}
+              {profile?.displayName ?? user?.displayName ?? t.userFallback}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate" dir="ltr">
               {phoneNumber || profile?.bio || user?.email}
             </p>
           </div>
@@ -959,10 +1047,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     setActiveConvId(null);
                     setShowInfoDrawer(false);
                   }}
-                  aria-label="Retour aux discussions"
-                  className="md:hidden p-2 -ml-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  aria-label={t.backToChats}
+                  className="md:hidden p-2 -ms-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
-                  <ArrowLeft className="w-4 h-4" />
+                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                 </button>
                 <Avatar
                   name={activeDisplay.title}
@@ -989,8 +1077,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                       callType: 'audio',
                     })
                   }
-                  aria-label="Appel audio (micro)"
-                  title="Appel audio (micro)"
+                  aria-label={t.audioCallBtn}
+                  title={t.audioCallBtn}
                   className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
                 >
                   <Phone className="w-4 h-4" />
@@ -1003,8 +1091,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                       callType: 'video',
                     })
                   }
-                  aria-label="Appel vidéo (caméra)"
-                  title="Appel vidéo (caméra)"
+                  aria-label={t.videoCallBtn}
+                  title={t.videoCallBtn}
                   className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
                 >
                   <Video className="w-4 h-4" />
@@ -1015,8 +1103,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     setShowThreadSearch((v) => !v);
                     setThreadSearch('');
                   }}
-                  aria-label="Rechercher dans la discussion"
-                  title="Rechercher dans la discussion"
+                  aria-label={t.searchInThread}
+                  title={t.searchInThread}
                   className={`p-2 rounded-xl transition-colors cursor-pointer ${
                     showThreadSearch
                       ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
@@ -1028,8 +1116,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                 <button
                   type="button"
                   onClick={() => setShowInfoDrawer((v) => !v)}
-                  aria-label="Détails de la discussion"
-                  title="Détails de la discussion"
+                  aria-label={t.threadDetails}
+                  title={t.threadDetails}
                   className={`p-2 rounded-xl transition-colors cursor-pointer ${
                     showInfoDrawer
                       ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
@@ -1051,11 +1139,15 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     <PhoneIncoming className="w-5 h-5 shrink-0" />
                     <div className="min-w-0">
                       <p className="text-sm font-semibold truncate">
-                        Appel {activeCallFromDb.callType === 'video' ? 'vidéo' : 'audio'} entrant de{' '}
-                        {activeCallFromDb.callerName}
+                        {t.incomingCallTitle} {activeCallFromDb.callerName} (
+                        {activeCallFromDb.callType === 'video'
+                          ? t.incomingCallVideo
+                          : t.incomingCallAudio}
+                        )
                       </p>
                       <p className="text-xs text-indigo-100">
-                        Acceptez pour activer votre micro{activeCallFromDb.callType === 'video' ? ' et votre caméra' : ''}.
+                        {t.incomingCallHint}
+                        {activeCallFromDb.callType === 'video' ? t.incomingCallVideoHint : ''}.
                       </p>
                     </div>
                   </div>
@@ -1066,7 +1158,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-red-500 hover:bg-red-600 text-white rounded-lg transition-colors cursor-pointer"
                     >
                       <PhoneOff className="w-3.5 h-3.5" />
-                      <span>Refuser</span>
+                      <span>{t.decline}</span>
                     </button>
                     <button
                       type="button"
@@ -1085,7 +1177,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                       ) : (
                         <Phone className="w-3.5 h-3.5" />
                       )}
-                      <span>Accepter</span>
+                      <span>{t.accept}</span>
                     </button>
                   </div>
                 </div>
@@ -1100,14 +1192,14 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   autoFocus
                   value={threadSearch}
                   onChange={(e) => setThreadSearch(e.target.value)}
-                  placeholder="Filtrer les messages de cette conversation..."
+                  placeholder={t.filterThreadPlaceholder}
                   className="flex-1 text-sm bg-transparent focus:outline-none text-slate-900 dark:text-white"
                 />
                 {threadSearch && (
                   <button
                     type="button"
                     onClick={() => setThreadSearch('')}
-                    aria-label="Effacer la recherche"
+                    aria-label={t.clearSearch}
                     className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
@@ -1135,14 +1227,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     <MessageSquare className="w-5 h-5" />
                   </div>
                   <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                    {threadSearch.trim()
-                      ? 'Aucun message ne correspond à votre recherche'
-                      : 'La conversation est prête'}
+                    {threadSearch.trim() ? t.noSearchMatches : t.conversationReady}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {threadSearch.trim()
-                      ? 'Essayez un autre mot-clé.'
-                      : 'Envoyez le premier message ci-dessous pour démarrer l’échange.'}
+                    {threadSearch.trim() ? t.tryAnotherKeyword : t.sendFirstMessage}
                   </p>
                 </div>
               ) : (
@@ -1181,7 +1269,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                             <div className="flex items-center gap-4 my-5">
                               <div className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800/80" />
                               <span className="text-xs font-medium text-slate-400 dark:text-slate-500 capitalize whitespace-nowrap">
-                                {formatDateHeading(msgDate)}
+                                {formatDateHeading(msgDate, option.localeTag, t.today, t.yesterday)}
                               </span>
                               <div className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800/80" />
                             </div>
@@ -1196,12 +1284,19 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                             showHeader={!isSameSenderWindow}
                             currentUid={uid}
                             onReply={(m) => {
+                              setEditingMessage(null);
                               setReplyTo(m);
                               composerRef.current?.focus();
                             }}
                             onEdit={handleEditMessage}
+                            onRequestEdit={startEditingInComposer}
                             onDelete={handleDeleteMessage}
                             onToggleReaction={handleToggleReaction}
+                            onOpenActions={(m) => {
+                              setMobileActionMessage(m);
+                              setConfirmMobileDelete(false);
+                              setShowSendMenu(false);
+                            }}
                           />
                         </React.Fragment>
                       );
@@ -1211,7 +1306,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     <div className="flex justify-end mt-2">
                       <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
                         <Clock className="w-3 h-3 animate-spin" />
-                        <span>Envoi en cours...</span>
+                        <span>{t.sendingStatus}</span>
                       </span>
                     </div>
                   )}
@@ -1221,13 +1316,37 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             </div>
 
             {/* Message Composer */}
-            <div className="px-4 sm:px-6 py-3.5 bg-white/95 dark:bg-[#0F1623]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 shrink-0">
+            <div className="px-3 sm:px-6 py-3 bg-white/95 dark:bg-[#0F1623]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 shrink-0">
               <div className="max-w-4xl mx-auto space-y-2">
-                {replyTo && (
+                {editingMessage && (
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-900/70 text-xs">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Pencil className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-semibold text-indigo-700 dark:text-indigo-300 block">
+                          {t.editingMessageBanner}
+                        </span>
+                        <p className="text-slate-600 dark:text-slate-400 truncate mt-0.5">
+                          {editingMessage.text || editingMessage.attachmentName}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={cancelEditingInComposer}
+                      aria-label={t.cancelEdit}
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                {replyTo && !editingMessage && (
                   <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-xs">
                     <div className="min-w-0">
                       <span className="font-semibold text-indigo-700 dark:text-indigo-300">
-                        Réponse à {replyTo.senderId === uid ? 'vous-même' : replyTo.senderName}
+                        {t.replyToPrefix} {replyTo.senderId === uid ? t.yourself : replyTo.senderName}
                       </span>
                       <p className="text-slate-500 dark:text-slate-400 truncate mt-0.5">
                         {replyTo.text || (replyTo.attachmentName ? `📎 ${replyTo.attachmentName}` : '')}
@@ -1236,7 +1355,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     <button
                       type="button"
                       onClick={() => setReplyTo(null)}
-                      aria-label="Annuler la réponse"
+                      aria-label={t.cancelReply}
                       className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
                     >
                       <X className="w-4 h-4" />
@@ -1244,7 +1363,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   </div>
                 )}
 
-                {pendingAttachment && (
+                {pendingAttachment && !editingMessage && (
                   <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-900/60 text-xs">
                     <div className="flex items-center gap-3 min-w-0">
                       {isSafePreviewImageType(pendingAttachment.attachmentType) ? (
@@ -1264,14 +1383,14 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                           {pendingAttachment.attachmentName}
                         </p>
                         <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-slate-400">
-                          {formatFileSize(pendingAttachment.attachmentSize)} · Prêt à envoyer
+                          {formatFileSize(pendingAttachment.attachmentSize)} · {t.readyToSend}
                         </p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setPendingAttachment(null)}
-                      aria-label="Retirer la pièce jointe"
+                      aria-label={t.removeAttachment}
                       className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
                     >
                       <X className="w-4 h-4" />
@@ -1291,26 +1410,59 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   onChange={(e) => void handleFileChange(e)}
                   className="hidden"
                 />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => void handleFileChange(e)}
+                  className="hidden"
+                />
 
-                <form onSubmit={(e) => void handleSendMessage(e)} className="relative flex items-end gap-2">
+                <form onSubmit={(e) => void handleSendMessage(e)} className="relative flex items-end gap-1.5 sm:gap-2">
                   <div className="relative flex items-center gap-1.5">
+                    {/* Unified Send Choices (+) Menu — integrated for phone & desktop quick actions */}
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={isPreparingAttachment}
-                      aria-label="Joindre un fichier ou une image"
-                      title="Joindre un fichier ou une image"
-                      className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 disabled:opacity-50 transition-colors cursor-pointer"
+                      onClick={() => {
+                        setShowSendMenu((v) => !v);
+                        setShowComposerEmoji(false);
+                        setConfirmLastMsgDelete(false);
+                      }}
+                      aria-label={t.sendOptions}
+                      title={t.sendOptions}
+                      className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                        showSendMenu
+                          ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400'
+                          : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400'
+                      }`}
                     >
-                      <Paperclip className="w-4 h-4" />
+                      <Plus className={`w-4 h-4 transition-transform duration-150 ${showSendMenu ? 'rotate-45' : ''}`} />
                     </button>
 
+                    {/* Direct Desktop / Tablet Composer Quick Buttons */}
+                    {!editingMessage && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={isPreparingAttachment}
+                        aria-label={t.attachFileTitle}
+                        title={t.attachFileTitle}
+                        className="hidden sm:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        <Paperclip className="w-4 h-4" />
+                      </button>
+                    )}
+
                     <button
                       type="button"
-                      onClick={() => setShowComposerEmoji((v) => !v)}
-                      aria-label="Insérer un emoji"
-                      title="Emoji"
-                      className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                      onClick={() => {
+                        setShowComposerEmoji((v) => !v);
+                        setShowSendMenu(false);
+                      }}
+                      aria-label={t.emojiTitle}
+                      title={t.emojiTitle}
+                      className="hidden sm:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
                     >
                       <Smile className="w-4 h-4" />
                     </button>
@@ -1318,9 +1470,9 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     <button
                       type="button"
                       onClick={() => void handleToggleDictation()}
-                      aria-label={isDictating ? 'Arrêter la dictée vocale' : 'Dictée vocale (micro)'}
-                      title={isDictating ? 'Arrêter la dictée vocale' : 'Dictée vocale (micro)'}
-                      className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
+                      aria-label={isDictating ? t.dictationStop : t.dictationStart}
+                      title={isDictating ? t.dictationStop : t.dictationStart}
+                      className={`hidden sm:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border transition-colors cursor-pointer ${
                         isDictating
                           ? 'bg-red-50 dark:bg-red-950/60 border-red-300 dark:border-red-800 text-red-600 dark:text-red-400'
                           : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400'
@@ -1329,8 +1481,122 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                       {isDictating ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                     </button>
 
+                    {/* Send Choices Popover Menu */}
+                    {showSendMenu && (
+                      <div className="absolute bottom-full start-0 mb-2 z-30 w-64 p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl space-y-1">
+                        {!editingMessage && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSendMenu(false);
+                                fileInputRef.current?.click();
+                              }}
+                              disabled={isPreparingAttachment}
+                              className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-start cursor-pointer"
+                            >
+                              <Paperclip className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                              <span>{t.attachFileMenu}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowSendMenu(false);
+                                cameraInputRef.current?.click();
+                              }}
+                              disabled={isPreparingAttachment}
+                              className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-start cursor-pointer"
+                            >
+                              <Camera className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                              <span>{t.attachPhotoCamera}</span>
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSendMenu(false);
+                            setShowComposerEmoji(true);
+                          }}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-start cursor-pointer"
+                        >
+                          <Smile className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          <span>{t.emojiTitle}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSendMenu(false);
+                            void handleToggleDictation();
+                          }}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-start cursor-pointer"
+                        >
+                          {isDictating ? (
+                            <MicOff className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
+                          ) : (
+                            <Mic className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                          )}
+                          <span>{isDictating ? t.dictationStop : t.dictationStart}</span>
+                        </button>
+
+                        {(latestOwnMessage || latestMessage) && (
+                          <div className="my-1 border-t border-slate-200/80 dark:border-slate-800" />
+                        )}
+
+                        {latestOwnMessage && (
+                          <button
+                            type="button"
+                            onClick={() => startEditingInComposer(latestOwnMessage)}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors text-start cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4 shrink-0" />
+                            <span>{t.editLastSentMenu}</span>
+                          </button>
+                        )}
+
+                        {latestMessage && (
+                          !confirmLastMsgDelete ? (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmLastMsgDelete(true)}
+                              className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-start cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4 shrink-0" />
+                              <span>{t.deleteLastMessageMenu}</span>
+                            </button>
+                          ) : (
+                            <div className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 space-y-2">
+                              <p className="text-xs font-medium text-red-700 dark:text-red-300">
+                                {t.confirmDeleteMsg}
+                              </p>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowSendMenu(false);
+                                    setConfirmLastMsgDelete(false);
+                                    void handleDeleteMessage(latestMessage.id);
+                                  }}
+                                  className="flex-1 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                >
+                                  {t.delete}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmLastMsgDelete(false)}
+                                  className="flex-1 min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                                >
+                                  {t.cancel}
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    )}
+
                     {showComposerEmoji && (
-                      <div className="absolute bottom-full left-0 mb-2 z-20 flex items-center gap-1 p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg">
+                      <div className="absolute bottom-full start-0 mb-2 z-30 flex items-center gap-1 p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg">
                         {ALLOWED_EMOJIS.map((emoji) => (
                           <button
                             key={emoji}
@@ -1340,7 +1606,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                               setShowComposerEmoji(false);
                               composerRef.current?.focus();
                             }}
-                            className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-base cursor-pointer"
+                            className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-base cursor-pointer"
                           >
                             {emoji}
                           </button>
@@ -1358,23 +1624,38 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     onKeyDown={handleComposerKeyDown}
                     onPaste={(e) => void handleComposerPaste(e)}
                     placeholder={
-                      isPreparingAttachment
-                        ? 'Préparation du fichier...'
+                      editingMessage
+                        ? t.editingMessageBanner
+                        : isPreparingAttachment
+                        ? t.preparingFile
                         : isDictating
-                        ? 'Parlez maintenant (dictée en français)...'
-                        : `Écrire un message à ${activeDisplay.title}...`
+                        ? t.speakNowDictation
+                        : `${t.writeMessageTo} ${activeDisplay.title}...`
                     }
-                    className="flex-1 px-4 py-2.5 text-sm bg-slate-50 dark:bg-[#090D16] border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white resize-none max-h-32 leading-relaxed"
+                    className="flex-1 min-h-[44px] px-3.5 sm:px-4 py-2.5 text-sm bg-slate-50 dark:bg-[#090D16] border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white resize-none max-h-32 leading-relaxed"
                   />
 
                   <button
                     type="submit"
-                    disabled={(!composerText.trim() && !pendingAttachment) || isSending || isPreparingAttachment}
-                    aria-label="Envoyer le message"
-                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 disabled:opacity-50 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                    disabled={
+                      editingMessage
+                        ? !composerText.trim() || isSending
+                        : (!composerText.trim() && !pendingAttachment) || isSending || isPreparingAttachment
+                    }
+                    aria-label={editingMessage ? t.saveEditBtn : t.sendBtn}
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 disabled:opacity-50 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <Send className="w-4 h-4" />
-                    <span className="hidden sm:inline">Envoyer</span>
+                    {editingMessage ? (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span className="hidden sm:inline">{t.saveEditBtn}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-4 h-4 rtl:rotate-180" />
+                        <span className="hidden sm:inline">{t.sendBtn}</span>
+                      </>
+                    )}
                   </button>
                 </form>
               </div>
@@ -1389,10 +1670,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
               </div>
               <div className="space-y-2">
                 <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-                  Votre espace de messagerie est prêt
+                  {t.emptyStateTitle}
                 </h2>
                 <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Sélectionnez une discussion dans la barre latérale ou démarrez un nouvel échange instantané.
+                  {t.emptyStateDesc}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3">
@@ -1402,14 +1683,14 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <MessageSquarePlus className="w-4 h-4" />
-                  <span>Nouvelle conversation</span>
+                  <span>{t.newConversation}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleStartPersonalNotes()}
                   className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <span>Notes personnelles</span>
+                  <span>{t.personalNotes}</span>
                 </button>
               </div>
             </div>
@@ -1477,7 +1758,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           conversationId={activeConversation.id}
           conversationTitle={activeDisplay.title}
           currentUid={uid}
-          currentUserName={profile?.displayName ?? user?.displayName ?? 'Utilisateur'}
+          currentUserName={profile?.displayName ?? user?.displayName ?? t.userFallback}
           mode={callOverlay.mode}
           callType={callOverlay.callType}
           incomingCall={callOverlay.incomingCall}
@@ -1487,6 +1768,162 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           }
           onClose={() => setCallOverlay(null)}
         />
+      )}
+
+      {/* Mobile / Touch Message Action Bottom Sheet */}
+      {mobileActionMessage && (
+        <div
+          onClick={() => {
+            setMobileActionMessage(null);
+            setConfirmMobileDelete(false);
+          }}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white dark:bg-[#0F1623] rounded-t-3xl md:rounded-2xl border-t md:border border-slate-200 dark:border-slate-800 shadow-2xl px-4 pb-6 pt-2.5 space-y-3"
+          >
+            <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-1 md:hidden" />
+
+            <div className="flex items-start justify-between gap-3 px-1">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                  {mobileActionMessage.senderId === uid
+                    ? t.you
+                    : directoryMap.get(mobileActionMessage.senderId)?.displayName ??
+                      mobileActionMessage.senderName}
+                </p>
+                <p className="text-sm text-slate-700 dark:text-slate-200 truncate mt-0.5">
+                  {mobileActionMessage.text ||
+                    (mobileActionMessage.attachmentName
+                      ? `📎 ${mobileActionMessage.attachmentName}`
+                      : '')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionMessage(null);
+                  setConfirmMobileDelete(false);
+                }}
+                aria-label={t.close}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Quick Emoji Reaction Row */}
+            <div className="flex items-center justify-between gap-1 p-1.5 bg-slate-100 dark:bg-[#090D16] rounded-2xl">
+              {ALLOWED_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => {
+                    const targetId = mobileActionMessage.id;
+                    setMobileActionMessage(null);
+                    void handleToggleReaction(targetId, emoji);
+                  }}
+                  className="min-h-[44px] flex-1 flex items-center justify-center rounded-xl hover:bg-white dark:hover:bg-[#162033] text-lg transition-transform active:scale-95 cursor-pointer"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+
+            {/* Action Rows */}
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingMessage(null);
+                  setReplyTo(mobileActionMessage);
+                  setMobileActionMessage(null);
+                  setTimeout(() => composerRef.current?.focus(), 30);
+                }}
+                className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors text-start cursor-pointer"
+              >
+                <Reply className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>{t.reply}</span>
+              </button>
+
+              {mobileActionMessage.senderId === uid && (
+                <button
+                  type="button"
+                  onClick={() => startEditingInComposer(mobileActionMessage)}
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors text-start cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4 shrink-0" />
+                  <span>{t.editSentMessageBtn}</span>
+                </button>
+              )}
+
+              {mobileActionMessage.text && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(mobileActionMessage.text);
+                    setCopiedNotice(true);
+                    setTimeout(() => {
+                      setCopiedNotice(false);
+                      setMobileActionMessage(null);
+                    }, 550);
+                  }}
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors text-start cursor-pointer"
+                >
+                  <span className="flex items-center gap-3">
+                    <Copy className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    <span>{t.copyText}</span>
+                  </span>
+                  {copiedNotice && (
+                    <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      {t.copiedNotice}
+                    </span>
+                  )}
+                </button>
+              )}
+
+              {/* Delete available for ALL messages (sent or received) */}
+              {!confirmMobileDelete ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmMobileDelete(true)}
+                  className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-start cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 shrink-0" />
+                  <span>{t.deleteMessageBtn}</span>
+                </button>
+              ) : (
+                <div className="p-3 rounded-2xl bg-red-50 dark:bg-red-950/40 border border-red-200/80 dark:border-red-900/60 space-y-2.5">
+                  <p className="text-xs font-medium text-red-800 dark:text-red-200">
+                    {t.confirmDeleteMsg}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const targetId = mobileActionMessage.id;
+                        setMobileActionMessage(null);
+                        setConfirmMobileDelete(false);
+                        void handleDeleteMessage(targetId);
+                      }}
+                      className="flex-1 min-h-[44px] px-3 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors cursor-pointer"
+                    >
+                      {t.delete}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmMobileDelete(false)}
+                      className="flex-1 min-h-[44px] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl transition-colors cursor-pointer"
+                    >
+                      {t.cancel}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

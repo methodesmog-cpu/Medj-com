@@ -3,13 +3,17 @@
 
 @layer base {
   :root {
-    --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
-    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-display: 'Outfit', 'Cairo', system-ui, -apple-system, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', 'Cairo', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
   html {
     font-family: var(--font-sans);
+  }
+
+  html[dir='rtl'] {
+    font-family: 'Cairo', var(--font-sans);
   }
 
   h1, h2, h3, h4, .font-display {

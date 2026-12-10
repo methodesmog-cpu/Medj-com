@@ -5,6 +5,7 @@ import { ChatWorkspace } from './components/ChatWorkspace';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { FirebaseProvider, useFirebase } from './contexts/FirebaseContext';
+import { LanguageProvider } from './contexts/LanguageContext';
 
 function AppShell() {
   const { authReady, user, needsEmailVerification } = useFirebase();
@@ -48,10 +49,12 @@ function AppShell() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <FirebaseProvider>
-        <AppShell />
-        <OfflineIndicator />
-      </FirebaseProvider>
+      <LanguageProvider>
+        <FirebaseProvider>
+          <AppShell />
+          <OfflineIndicator />
+        </FirebaseProvider>
+      </LanguageProvider>
     </ErrorBoundary>
   );
 }

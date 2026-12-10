@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, PhoneOff, Video, VideoOff } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   addIceCandidateDoc,
   answerCallSession,
@@ -50,11 +51,12 @@ export function CallOverlay({
   onCallStarted,
   onClose,
 }: CallOverlayProps) {
+  const { t } = useLanguage();
   const [micEnabled, setMicEnabled] = useState(true);
   const [camEnabled, setCamEnabled] = useState(callType === 'video');
-  const [statusLabel, setStatusLabel] = useState(
-    mode === 'outgoing' ? 'Initialisation micro & caméra...' : 'Connexion à l’appel...'
-  );
+  const [statusKey, setStatusKey] = useState<
+    'init' | 'connecting' | 'waiting' | 'connected' | 'disconnected' | 'error'
+  >(mode === 'outgoing' ? 'init' : 'connecting');
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -69,7 +71,15 @@ export function CallOverlay({
   const answerAppliedRef = useRef(false);
   const candidateUnsubRef = useRef<(() => void) | null>(null);
 
-  // Elapsed timer while connected
+  const statusLabel = {
+    init: t.callInit,
+    connecting: t.callConnecting,
+    waiting: t.callWaiting,
+    connected: t.callConnected,
+    disconnected: t.callDisconnected,
+    error: t.callDeviceError,
+  }[statusKey];
+
   useEffect(() => {
     if (!isConnected) return;
     const timer = window.setInterval(() => {
@@ -78,7 +88,6 @@ export function CallOverlay({
     return () => window.clearInterval(timer);
   }, [isConnected]);
 
-  // Cleanup media and PeerConnection on unmount
   const cleanupResources = () => {
     candidateUnsubRef.current?.();
     candidateUnsubRef.current = null;
@@ -87,7 +96,7 @@ export function CallOverlay({
       pcRef.current = null;
     }
     if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current.getTracks().forEach((tr) => tr.stop());
       localStreamRef.current = null;
     }
   };
@@ -103,7 +112,7 @@ export function CallOverlay({
         });
 
         if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+          stream.getTracks().forEach((tr) => tr.stop());
           return;
         }
 
@@ -131,15 +140,15 @@ export function CallOverlay({
             remoteAudioRef.current.srcObject = remoteStream;
           }
           setIsConnected(true);
-          setStatusLabel('Connecté');
+          setStatusKey('connected');
         };
 
         pc.onconnectionstatechange = () => {
           if (pc.connectionState === 'connected') {
             setIsConnected(true);
-            setStatusLabel('Connecté');
+            setStatusKey('connected');
           } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
-            setStatusLabel('Connexion interrompue');
+            setStatusKey('disconnected');
           }
         };
 
@@ -155,7 +164,7 @@ export function CallOverlay({
         };
 
         if (mode === 'outgoing') {
-          setStatusLabel('En attente de réponse...');
+          setStatusKey('waiting');
           const offer = await pc.createOffer();
           await pc.setLocalDescription(offer);
 
@@ -204,7 +213,7 @@ export function CallOverlay({
             answer.sdp ?? ''
           );
 
-          setStatusLabel('Connecté');
+          setStatusKey('connected');
           setIsConnected(true);
 
           for (const c of pendingLocalCandidates) {
@@ -229,15 +238,13 @@ export function CallOverlay({
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes('Permission') || msg.includes('NotAllowed')) {
-          setMediaError(
-            "L'accès au microphone ou à la caméra a été refusé par le navigateur. Veuillez autoriser ces permissions dans la barre d'adresse."
-          );
+          setMediaError(t.callPermissionError);
         } else if (msg.includes('NotFound')) {
-          setMediaError('Aucun microphone ou caméra détecté sur cet appareil.');
+          setMediaError(t.callNoDeviceError);
         } else {
-          setMediaError("Impossible de démarrer l'appel audio/vidéo.");
+          setMediaError(t.callGenericError);
         }
-        setStatusLabel('Erreur périphérique');
+        setStatusKey('error');
       }
     };
 
@@ -249,7 +256,6 @@ export function CallOverlay({
     };
   }, []);
 
-  // Apply remote SDP answer when callee accepts outgoing call
   useEffect(() => {
     if (
       mode === 'outgoing' &&
@@ -267,7 +273,7 @@ export function CallOverlay({
         )
         .then(() => {
           setIsConnected(true);
-          setStatusLabel('Connecté');
+          setStatusKey('connected');
         });
     }
   }, [activeCallFromDb, mode]);
@@ -276,8 +282,8 @@ export function CallOverlay({
     const stream = localStreamRef.current;
     if (!stream) return;
     const next = !micEnabled;
-    stream.getAudioTracks().forEach((t) => {
-      t.enabled = next;
+    stream.getAudioTracks().forEach((tr) => {
+      tr.enabled = next;
     });
     setMicEnabled(next);
   };
@@ -286,8 +292,8 @@ export function CallOverlay({
     const stream = localStreamRef.current;
     if (!stream) return;
     const next = !camEnabled;
-    stream.getVideoTracks().forEach((t) => {
-      t.enabled = next;
+    stream.getVideoTracks().forEach((tr) => {
+      tr.enabled = next;
     });
     setCamEnabled(next);
   };
@@ -306,9 +312,8 @@ export function CallOverlay({
       className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-between p-6 text-white"
       role="dialog"
       aria-modal="true"
-      aria-label="Appel audio ou vidéo"
+      aria-label={callType === 'video' ? t.callVideoTitle : t.callAudioTitle}
     >
-      {/* Top Info */}
       <div className="w-full max-w-4xl flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Avatar name={conversationTitle} size="md" />
@@ -317,7 +322,7 @@ export function CallOverlay({
               {conversationTitle}
             </h2>
             <p className="text-xs text-slate-300 flex items-center gap-2">
-              <span>{callType === 'video' ? 'Appel vidéo' : 'Appel audio'}</span>
+              <span>{callType === 'video' ? t.callVideoTitle : t.callAudioTitle}</span>
               <span aria-hidden="true">·</span>
               <span>{statusLabel}</span>
               {isConnected && (
@@ -331,16 +336,13 @@ export function CallOverlay({
         </div>
       </div>
 
-      {/* Main Media Stage */}
       <div className="relative w-full max-w-4xl flex-1 my-6 rounded-2xl overflow-hidden bg-[#0F1623] border border-slate-800 flex items-center justify-center">
         <audio ref={remoteAudioRef} autoPlay className="hidden" />
 
         {mediaError ? (
           <div className="max-w-md p-6 text-center space-y-3">
             <p className="text-sm font-semibold text-red-400">{mediaError}</p>
-            <p className="text-xs text-slate-400">
-              Vérifiez les autorisations de votre navigateur puis réessayez.
-            </p>
+            <p className="text-xs text-slate-400">{t.callRetryHint}</p>
           </div>
         ) : callType === 'video' ? (
           <>
@@ -357,8 +359,7 @@ export function CallOverlay({
               </div>
             )}
 
-            {/* Local Picture-in-Picture Preview */}
-            <div className="absolute bottom-4 right-4 w-36 sm:w-48 aspect-video rounded-xl overflow-hidden border border-slate-700 bg-slate-900 shadow-lg">
+            <div className="absolute bottom-4 end-4 w-36 sm:w-48 aspect-video rounded-xl overflow-hidden border border-slate-700 bg-slate-900 shadow-lg">
               <video
                 ref={localVideoRef}
                 autoPlay
@@ -370,7 +371,7 @@ export function CallOverlay({
               />
               {!camEnabled && (
                 <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
-                  Caméra coupée
+                  {t.callCamOff}
                 </div>
               )}
             </div>
@@ -390,14 +391,13 @@ export function CallOverlay({
         )}
       </div>
 
-      {/* Bottom Controls */}
       <div className="flex items-center gap-4">
         <button
           type="button"
           onClick={toggleMic}
           disabled={Boolean(mediaError)}
-          aria-label={micEnabled ? 'Couper le micro' : 'Activer le micro'}
-          title={micEnabled ? 'Couper le micro' : 'Activer le micro'}
+          aria-label={micEnabled ? t.muteMic : t.unmuteMic}
+          title={micEnabled ? t.muteMic : t.unmuteMic}
           className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
             micEnabled
               ? 'bg-slate-800 hover:bg-slate-700 text-white'
@@ -412,8 +412,8 @@ export function CallOverlay({
             type="button"
             onClick={toggleCam}
             disabled={Boolean(mediaError)}
-            aria-label={camEnabled ? 'Couper la caméra' : 'Activer la caméra'}
-            title={camEnabled ? 'Couper la caméra' : 'Activer la caméra'}
+            aria-label={camEnabled ? t.disableCam : t.enableCam}
+            title={camEnabled ? t.disableCam : t.enableCam}
             className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
               camEnabled
                 ? 'bg-slate-800 hover:bg-slate-700 text-white'
@@ -427,12 +427,12 @@ export function CallOverlay({
         <button
           type="button"
           onClick={() => void handleHangUp()}
-          aria-label="Raccrocher"
-          title="Raccrocher"
+          aria-label={t.hangUp}
+          title={t.hangUp}
           className="px-6 h-12 rounded-full bg-red-600 hover:bg-red-700 text-white font-semibold text-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
         >
           <PhoneOff className="w-4 h-4" />
-          <span>Raccrocher</span>
+          <span>{t.hangUp}</span>
         </button>
       </div>
     </div>

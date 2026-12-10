@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Edit3, LogOut, Plus, Trash2, UserMinus, X } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 import { VALIDATION_CONSTANTS } from '../lib/validation';
 import type { Conversation, DirectoryProfile } from '../types/messaging';
 import { Avatar } from './Avatar';
@@ -27,6 +28,7 @@ export function ConversationInfoDrawer({
   onDeleteConversation,
   onClose,
 }: ConversationInfoDrawerProps) {
+  const { t } = useLanguage();
   const isCreator = conversation.createdBy === currentUid;
   const isGroup = conversation.type === 'group';
 
@@ -73,15 +75,15 @@ export function ConversationInfoDrawer({
   };
 
   return (
-    <aside className="w-full sm:w-80 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full shrink-0">
+    <aside className="w-full sm:w-80 border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full shrink-0">
       <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
         <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-          Détails de la discussion
+          {t.threadDetails}
         </h3>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Fermer le panneau"
+          aria-label={t.close}
           className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" />
@@ -89,11 +91,10 @@ export function ConversationInfoDrawer({
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
-        {/* Title Section */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {isGroup ? 'Nom du salon' : 'Type de discussion'}
+              {isGroup ? t.roomNameLabel : t.chatTypeLabel}
             </span>
             {isGroup && isCreator && !isEditingTitle && (
               <button
@@ -105,7 +106,7 @@ export function ConversationInfoDrawer({
                 className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
               >
                 <Edit3 className="w-3 h-3" />
-                <span>Renommer</span>
+                <span>{t.rename}</span>
               </button>
             )}
           </div>
@@ -123,7 +124,7 @@ export function ConversationInfoDrawer({
               <button
                 type="submit"
                 disabled={busy}
-                aria-label="Valider"
+                aria-label={t.confirm}
                 className="p-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors cursor-pointer"
               >
                 <Check className="w-4 h-4" />
@@ -131,7 +132,7 @@ export function ConversationInfoDrawer({
               <button
                 type="button"
                 onClick={() => setIsEditingTitle(false)}
-                aria-label="Annuler"
+                aria-label={t.cancel}
                 className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -142,17 +143,16 @@ export function ConversationInfoDrawer({
               {isGroup
                 ? conversation.title
                 : conversation.participantIds.length === 1
-                ? 'Notes personnelles'
-                : 'Discussion directe'}
+                ? t.personalNotes
+                : t.directChatLabel}
             </p>
           )}
         </div>
 
-        {/* Participants List */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              Participants ({conversation.participantIds.length})
+              {t.participantsCount} ({conversation.participantIds.length})
             </span>
             {isGroup && isCreator && conversation.participantIds.length < VALIDATION_CONSTANTS.PARTICIPANTS_MAX && (
               <button
@@ -161,7 +161,7 @@ export function ConversationInfoDrawer({
                 className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Ajouter</span>
+                <span>{t.add}</span>
               </button>
             )}
           </div>
@@ -170,7 +170,7 @@ export function ConversationInfoDrawer({
             <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto bg-slate-50 dark:bg-slate-950">
               {nonMembers.length === 0 ? (
                 <p className="p-3 text-xs text-slate-500 dark:text-slate-400">
-                  Tous les membres disponibles participent déjà.
+                  {t.allMembersJoined}
                 </p>
               ) : (
                 nonMembers.map((p) => (
@@ -179,7 +179,7 @@ export function ConversationInfoDrawer({
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAddMember(p.uid)}
-                    className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-100 dark:hover:bg-slate-800/70 text-left cursor-pointer"
+                    className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-100 dark:hover:bg-slate-800/70 text-start cursor-pointer"
                   >
                     <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
                       {p.displayName}
@@ -194,7 +194,7 @@ export function ConversationInfoDrawer({
           <ul className="space-y-2">
             {conversation.participantIds.map((uid) => {
               const member = directoryMap.get(uid);
-              const name = member?.displayName ?? (uid === currentUid ? 'Vous' : 'Membre');
+              const name = member?.displayName ?? (uid === currentUid ? t.you : t.memberFallback);
               const isOwner = uid === conversation.createdBy;
               return (
                 <li
@@ -206,11 +206,11 @@ export function ConversationInfoDrawer({
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-900 dark:text-white truncate">
                         {name}
-                        {uid === currentUid ? ' (vous)' : ''}
+                        {uid === currentUid ? ` ${t.youLower}` : ''}
                       </p>
                       {isOwner && isGroup && (
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          Créateur du salon
+                          {t.groupCreator}
                         </p>
                       )}
                     </div>
@@ -220,8 +220,8 @@ export function ConversationInfoDrawer({
                       type="button"
                       disabled={busy}
                       onClick={() => void handleRemoveMember(uid)}
-                      title="Retirer du salon"
-                      aria-label={`Retirer ${name}`}
+                      title={t.removeFromGroup}
+                      aria-label={t.removeFromGroup}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
                     >
                       <UserMinus className="w-3.5 h-3.5" />
@@ -234,7 +234,6 @@ export function ConversationInfoDrawer({
         </div>
       </div>
 
-      {/* Actions Footer */}
       <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
         {isGroup && !isCreator && (
           <button
@@ -244,7 +243,7 @@ export function ConversationInfoDrawer({
             className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
-            <span>Quitter le salon</span>
+            <span>{t.leaveGroup}</span>
           </button>
         )}
 
@@ -255,14 +254,14 @@ export function ConversationInfoDrawer({
             className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors cursor-pointer"
           >
             <Trash2 className="w-4 h-4" />
-            <span>Supprimer la discussion</span>
+            <span>{t.deleteConversation}</span>
           </button>
         )}
 
         {isCreator && confirmDelete && (
           <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/60 space-y-2.5">
             <p className="text-xs text-red-700 dark:text-red-300">
-              Confirmer la suppression définitive de cette discussion ?
+              {t.confirmDeleteConversation}
             </p>
             <div className="flex items-center gap-2">
               <button
@@ -270,7 +269,7 @@ export function ConversationInfoDrawer({
                 onClick={() => setConfirmDelete(false)}
                 className="flex-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md cursor-pointer"
               >
-                Annuler
+                {t.cancel}
               </button>
               <button
                 type="button"
@@ -278,7 +277,7 @@ export function ConversationInfoDrawer({
                 onClick={() => void onDeleteConversation()}
                 className="flex-1 px-2.5 py-1.5 text-xs font-medium text-white bg-red-600 hover:bg-red-700 rounded-md cursor-pointer"
               >
-                Supprimer
+                {t.delete}
               </button>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Bell, Check, Play, Volume2, VolumeX, X } from 'lucide-react';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   playMessageSound,
   requestBrowserNotifications,
@@ -19,7 +20,16 @@ export function SoundSettingsModal({
   onChangePrefs,
   onClose,
 }: SoundSettingsModalProps) {
+  const { t } = useLanguage();
   const [notifNotice, setNotifNotice] = useState<string | null>(null);
+
+  const presetLabels: Record<SoundPresetId, { label: string; desc: string }> = {
+    cristal: { label: t.presetCristal, desc: t.presetCristalDesc },
+    goutte: { label: t.presetGoutte, desc: t.presetGoutteDesc },
+    carillon: { label: t.presetCarillon, desc: t.presetCarillonDesc },
+    impulsion: { label: t.presetImpulsion, desc: t.presetImpulsionDesc },
+    silencieux: { label: t.presetSilencieux, desc: t.presetSilencieuxDesc },
+  };
 
   const update = (patch: Partial<SoundPreferences>) => {
     onChangePrefs({ ...prefs, ...patch });
@@ -44,9 +54,7 @@ export function SoundSettingsModal({
       update({ browserNotifications: true });
     } else {
       update({ browserNotifications: false });
-      setNotifNotice(
-        'Autorisation refusée ou non prise en charge par ce navigateur. Activez les notifications dans les réglages du site.'
-      );
+      setNotifNotice(t.notifDeniedNotice);
     }
   };
 
@@ -69,13 +77,13 @@ export function SoundSettingsModal({
               id="sound-modal-title"
               className="font-display text-base font-semibold text-slate-900 dark:text-white"
             >
-              Sons et notifications
+              {t.soundsAndNotifs}
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer"
+            aria-label={t.close}
             className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -83,11 +91,10 @@ export function SoundSettingsModal({
         </div>
 
         <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
-          {/* Choix de la tonalité */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                Choix du son
+                {t.soundChoice}
               </span>
               {prefs.preset !== 'silencieux' && (
                 <div className="flex items-center gap-2">
@@ -97,7 +104,7 @@ export function SoundSettingsModal({
                     className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                   >
                     <Play className="w-3 h-3" />
-                    <span>Envoi</span>
+                    <span>{t.previewSend}</span>
                   </button>
                   <span className="text-slate-300 dark:text-slate-700">·</span>
                   <button
@@ -106,7 +113,7 @@ export function SoundSettingsModal({
                     className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                   >
                     <Play className="w-3 h-3" />
-                    <span>Réception</span>
+                    <span>{t.previewReceive}</span>
                   </button>
                 </div>
               )}
@@ -115,12 +122,13 @@ export function SoundSettingsModal({
             <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               {SOUND_PRESETS.map((preset) => {
                 const selected = prefs.preset === preset.id;
+                const copy = presetLabels[preset.id];
                 return (
                   <button
                     key={preset.id}
                     type="button"
                     onClick={() => handleSelectPreset(preset.id)}
-                    className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                    className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
                       selected
                         ? 'bg-indigo-50/90 dark:bg-indigo-950/50'
                         : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
@@ -134,10 +142,10 @@ export function SoundSettingsModal({
                             : 'text-slate-900 dark:text-white'
                         }`}
                       >
-                        {preset.label}
+                        {copy.label}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {preset.description}
+                        {copy.desc}
                       </p>
                     </div>
                     {selected && (
@@ -149,7 +157,6 @@ export function SoundSettingsModal({
             </div>
           </div>
 
-          {/* Volume */}
           {prefs.preset !== 'silencieux' && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between text-xs">
@@ -157,7 +164,7 @@ export function SoundSettingsModal({
                   htmlFor="sound-volume"
                   className="font-medium text-slate-700 dark:text-slate-300"
                 >
-                  Volume des sons
+                  {t.soundVolume}
                 </label>
                 <span className="font-mono-tabular text-slate-500 dark:text-slate-400">
                   {Math.round(prefs.volume * 100)} %
@@ -176,15 +183,14 @@ export function SoundSettingsModal({
             </div>
           )}
 
-          {/* Interrupteurs Envoi / Réception / Notifications */}
           <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
             <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
               <div>
                 <span className="block text-sm font-medium text-slate-900 dark:text-white">
-                  Son à l&apos;envoi
+                  {t.soundOnSendTitle}
                 </span>
                 <span className="block text-xs text-slate-500 dark:text-slate-400">
-                  Confirmation sonore dès qu&apos;un message part
+                  {t.soundOnSendDesc}
                 </span>
               </div>
               <input
@@ -198,10 +204,10 @@ export function SoundSettingsModal({
             <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
               <div>
                 <span className="block text-sm font-medium text-slate-900 dark:text-white">
-                  Son à la réception
+                  {t.soundOnReceiveTitle}
                 </span>
                 <span className="block text-xs text-slate-500 dark:text-slate-400">
-                  Alerte sonore quand un nouveau message arrive
+                  {t.soundOnReceiveDesc}
                 </span>
               </div>
               <input
@@ -217,10 +223,10 @@ export function SoundSettingsModal({
                 <Bell className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
                 <div>
                   <span className="block text-sm font-medium text-slate-900 dark:text-white">
-                    Notifications système
+                    {t.browserNotifTitle}
                   </span>
                   <span className="block text-xs text-slate-500 dark:text-slate-400">
-                    Afficher une notification quand l&apos;application est en arrière-plan
+                    {t.browserNotifDesc}
                   </span>
                 </div>
               </div>
@@ -244,7 +250,7 @@ export function SoundSettingsModal({
             onClick={onClose}
             className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
           >
-            Terminer
+            {t.done}
           </button>
         </div>
       </div>
