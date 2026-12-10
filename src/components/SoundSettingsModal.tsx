@@ -1,0 +1,253 @@
+import { useState } from 'react';
+import { Bell, Check, Play, Volume2, VolumeX, X } from 'lucide-react';
+import {
+  playMessageSound,
+  requestBrowserNotifications,
+  SOUND_PRESETS,
+  type SoundPreferences,
+  type SoundPresetId,
+} from '../lib/soundEngine';
+
+interface SoundSettingsModalProps {
+  prefs: SoundPreferences;
+  onChangePrefs: (next: SoundPreferences) => void;
+  onClose: () => void;
+}
+
+export function SoundSettingsModal({
+  prefs,
+  onChangePrefs,
+  onClose,
+}: SoundSettingsModalProps) {
+  const [notifNotice, setNotifNotice] = useState<string | null>(null);
+
+  const update = (patch: Partial<SoundPreferences>) => {
+    onChangePrefs({ ...prefs, ...patch });
+  };
+
+  const handleSelectPreset = (id: SoundPresetId) => {
+    const next = { ...prefs, preset: id };
+    onChangePrefs(next);
+    if (id !== 'silencieux') {
+      playMessageSound('receive', next, true);
+    }
+  };
+
+  const handleToggleBrowserNotifs = async (enabled: boolean) => {
+    setNotifNotice(null);
+    if (!enabled) {
+      update({ browserNotifications: false });
+      return;
+    }
+    const granted = await requestBrowserNotifications();
+    if (granted) {
+      update({ browserNotifications: true });
+    } else {
+      update({ browserNotifications: false });
+      setNotifNotice(
+        'Autorisation refusée ou non prise en charge par ce navigateur. Activez les notifications dans les réglages du site.'
+      );
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sound-modal-title"
+    >
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            {prefs.preset === 'silencieux' ? (
+              <VolumeX className="w-4 h-4 text-slate-400" />
+            ) : (
+              <Volume2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            )}
+            <h2
+              id="sound-modal-title"
+              className="font-display text-base font-semibold text-slate-900 dark:text-white"
+            >
+              Sons et notifications
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
+          {/* Choix de la tonalité */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Choix du son
+              </span>
+              {prefs.preset !== 'silencieux' && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => playMessageSound('send', prefs, true)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>Envoi</span>
+                  </button>
+                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                  <button
+                    type="button"
+                    onClick={() => playMessageSound('receive', prefs, true)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>Réception</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              {SOUND_PRESETS.map((preset) => {
+                const selected = prefs.preset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSelectPreset(preset.id)}
+                    className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-indigo-50/90 dark:bg-indigo-950/50'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p
+                        className={`text-sm font-medium ${
+                          selected
+                            ? 'text-indigo-700 dark:text-indigo-300'
+                            : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {preset.label}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {preset.description}
+                      </p>
+                    </div>
+                    {selected && (
+                      <Check className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Volume */}
+          {prefs.preset !== 'silencieux' && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label
+                  htmlFor="sound-volume"
+                  className="font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Volume des sons
+                </label>
+                <span className="font-mono-tabular text-slate-500 dark:text-slate-400">
+                  {Math.round(prefs.volume * 100)} %
+                </span>
+              </div>
+              <input
+                id="sound-volume"
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.1}
+                value={prefs.volume}
+                onChange={(e) => update({ volume: parseFloat(e.target.value) })}
+                className="w-full accent-indigo-600 cursor-pointer"
+              />
+            </div>
+          )}
+
+          {/* Interrupteurs Envoi / Réception / Notifications */}
+          <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <div>
+                <span className="block text-sm font-medium text-slate-900 dark:text-white">
+                  Son à l&apos;envoi
+                </span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">
+                  Confirmation sonore dès qu&apos;un message part
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={prefs.soundOnSend}
+                onChange={(e) => update({ soundOnSend: e.target.checked })}
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <div>
+                <span className="block text-sm font-medium text-slate-900 dark:text-white">
+                  Son à la réception
+                </span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">
+                  Alerte sonore quand un nouveau message arrive
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={prefs.soundOnReceive}
+                onChange={(e) => update({ soundOnReceive: e.target.checked })}
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <div className="flex items-start gap-2.5">
+                <Bell className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+                <div>
+                  <span className="block text-sm font-medium text-slate-900 dark:text-white">
+                    Notifications système
+                  </span>
+                  <span className="block text-xs text-slate-500 dark:text-slate-400">
+                    Afficher une notification quand l&apos;application est en arrière-plan
+                  </span>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={prefs.browserNotifications}
+                onChange={(e) => void handleToggleBrowserNotifs(e.target.checked)}
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+              />
+            </label>
+
+            {notifNotice && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">{notifNotice}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
+          >
+            Terminer
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

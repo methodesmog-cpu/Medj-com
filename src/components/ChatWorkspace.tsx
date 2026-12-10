@@ -24,6 +24,8 @@ import {
   User,
   Users,
   Video,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
@@ -63,6 +65,13 @@ import type {
   Message,
   MessageAttachment,
 } from '../types/messaging';
+import {
+  loadSoundPrefs,
+  playMessageSound,
+  saveSoundPrefs,
+  triggerBrowserNotification,
+  type SoundPreferences,
+} from '../lib/soundEngine';
 import { Avatar } from './Avatar';
 import { BrandLogo } from './BrandLogo';
 import { CallOverlay } from './CallOverlay';
@@ -71,6 +80,7 @@ import { MessageBubble } from './MessageBubble';
 import { NewConversationModal } from './NewConversationModal';
 import { ProfileModal } from './ProfileModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { SoundSettingsModal } from './SoundSettingsModal';
 
 interface ChatWorkspaceProps {
   isDark: boolean;
@@ -125,6 +135,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const [showInfoDrawer, setShowInfoDrawer] = useState(false);
   const [showNewModal, setShowNewModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showSoundModal, setShowSoundModal] = useState(false);
+  const [soundPrefs, setSoundPrefs] = useState<SoundPreferences>(() => loadSoundPrefs());
   const [dismissPhonePrompt, setDismissPhonePrompt] = useState(false);
 
   const [composerText, setComposerText] = useState('');
@@ -151,6 +163,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const deliveredConvCacheRef = useRef<Set<string>>(new Set());
+  const initialConvHydratedRef = useRef(false);
+  const seenConvTimestampsRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     if (!authReady || !uid) return;
@@ -263,6 +277,48 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       setShowInfoDrawer(false);
     }
   }, [activeConvId, activeConversation, loadingConversations]);
+
+  // Reset notification snapshot cache on user change
+  useEffect(() => {
+    initialConvHydratedRef.current = false;
+    seenConvTimestampsRef.current.clear();
+  }, [uid]);
+
+  // Play receive sound & browser notification when a new message arrives in any conversation
+  useEffect(() => {
+    if (!authReady || !uid || loadingConversations) return;
+
+    if (!initialConvHydratedRef.current) {
+      for (const conv of conversations) {
+        const millis = conv.lastMessageAt?.toMillis?.() ?? 0;
+        seenConvTimestampsRef.current.set(conv.id, millis);
+      }
+      initialConvHydratedRef.current = true;
+      return;
+    }
+
+    let shouldPlayReceive = false;
+    for (const conv of conversations) {
+      const millis = conv.lastMessageAt?.toMillis?.() ?? 0;
+      const prevMillis = seenConvTimestampsRef.current.get(conv.id) ?? 0;
+      if (millis > prevMillis) {
+        seenConvTimestampsRef.current.set(conv.id, millis);
+        if (conv.lastMessageText && conv.lastMessageSenderId && conv.lastMessageSenderId !== uid) {
+          shouldPlayReceive = true;
+          if (soundPrefs.browserNotifications) {
+            const disp = getConversationDisplay(conv);
+            triggerBrowserNotification(disp.title, conv.lastMessageText, () => {
+              setActiveConvId(conv.id);
+            });
+          }
+        }
+      }
+    }
+
+    if (shouldPlayReceive) {
+      playMessageSound('receive', soundPrefs);
+    }
+  }, [authReady, uid, loadingConversations, conversations, soundPrefs]);
 
   // Mark incoming conversation previews as delivered ("Reçu") when user is online
   useEffect(() => {
@@ -395,10 +451,16 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           : null,
         currentAttachment
       );
+      playMessageSound('send', soundPrefs);
     } finally {
       setIsSending(false);
       composerRef.current?.focus();
     }
+  };
+
+  const handleChangeSoundPrefs = (next: SoundPreferences) => {
+    setSoundPrefs(next);
+    saveSoundPrefs(next);
   };
 
   const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -577,6 +639,24 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         <div className="flex flex-col items-center gap-3">
           <button
             type="button"
+            onClick={() => setShowSoundModal(true)}
+            aria-label="Sons et notifications"
+            title="Sons et notifications"
+            className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+              soundPrefs.preset === 'silencieux'
+                ? 'text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                : 'text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60'
+            }`}
+          >
+            {soundPrefs.preset === 'silencieux' ? (
+              <VolumeX className="w-4 h-4" />
+            ) : (
+              <Volume2 className="w-4 h-4" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={onToggleTheme}
             aria-label={isDark ? 'Passer au thème clair' : 'Passer au thème sombre'}
             title={isDark ? 'Thème clair' : 'Thème sombre'}
@@ -620,6 +700,23 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
           <div className="flex items-center gap-1.5 shrink-0">
             <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={() => setShowSoundModal(true)}
+              aria-label="Sons et notifications"
+              title="Sons et notifications"
+              className={`lg:hidden p-2 rounded-xl transition-colors cursor-pointer ${
+                soundPrefs.preset === 'silencieux'
+                  ? 'text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60'
+              }`}
+            >
+              {soundPrefs.preset === 'silencieux' ? (
+                <VolumeX className="w-4 h-4" />
+              ) : (
+                <Volume2 className="w-4 h-4" />
+              )}
+            </button>
             <button
               type="button"
               onClick={onToggleTheme}
@@ -1366,6 +1463,14 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       )}
 
       {showProfileModal && <ProfileModal onClose={() => setShowProfileModal(false)} />}
+
+      {showSoundModal && (
+        <SoundSettingsModal
+          prefs={soundPrefs}
+          onChangePrefs={handleChangeSoundPrefs}
+          onClose={() => setShowSoundModal(false)}
+        />
+      )}
 
       {callOverlay && activeConversation && activeDisplay && (
         <CallOverlay

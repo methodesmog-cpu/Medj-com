@@ -7,7 +7,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { FirebaseProvider, useFirebase } from './contexts/FirebaseContext';
 
 function AppShell() {
-  const { authReady, user } = useFirebase();
+  const { authReady, user, needsEmailVerification } = useFirebase();
   const [isDark, setIsDark] = useState<boolean>(() => {
     const saved = localStorage.getItem('medj-com-theme') ?? localStorage.getItem('liaison-theme');
     if (saved) return saved === 'dark';
@@ -38,7 +38,7 @@ function AppShell() {
     );
   }
 
-  if (!user) {
+  if (!user || needsEmailVerification) {
     return <AuthScreen isDark={isDark} onToggleTheme={toggleTheme} />;
   }
 

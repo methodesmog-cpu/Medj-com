@@ -70,7 +70,7 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
                 {displayName || 'Utilisateur'}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                {user?.email}
+                {user?.email || user?.phoneNumber || savedPhone}
               </p>
             </div>
           </div>

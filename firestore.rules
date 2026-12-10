@@ -13,7 +13,10 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        ('phone_number' in request.auth.token && request.auth.token.phone_number is string && request.auth.token.phone_number.size() >= 6)
+      );
     }
 
     function isValidId(id) {
@@ -44,14 +47,15 @@ service cloud.firestore {
 
     // 3. Validation Blueprints
     function isValidUserPrivate(data, userId) {
-      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+      let hasEmail = 'email' in data && data.email is string && data.email.size() >= 3 && data.email.size() <= 254;
+      let hasPhone = 'phoneNumber' in data && data.phoneNumber is string && data.phoneNumber.size() >= 6 && data.phoneNumber.size() <= 24;
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'phoneNumber', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == userId
         && data.uid == request.auth.uid
-        && data.email is string
-        && data.email.size() >= 3
-        && data.email.size() <= 254
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
+        && (hasEmail || hasPhone)
         && data.displayName is string
         && data.displayName.size() >= 1
         && data.displayName.size() <= 80
