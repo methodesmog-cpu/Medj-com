@@ -309,19 +309,19 @@ export function CallOverlay({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-between p-6 text-white"
+      className="fixed inset-0 z-50 h-dvh bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-between p-4 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] text-white"
       role="dialog"
       aria-modal="true"
       aria-label={callType === 'video' ? t.callVideoTitle : t.callAudioTitle}
     >
-      <div className="w-full max-w-4xl flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <div className="w-full max-w-4xl flex items-center justify-between min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
           <Avatar name={conversationTitle} size="md" />
-          <div>
-            <h2 className="font-display text-lg font-bold text-white">
+          <div className="min-w-0">
+            <h2 className="font-display text-base sm:text-lg font-bold text-white truncate">
               {conversationTitle}
             </h2>
-            <p className="text-xs text-slate-300 flex items-center gap-2">
+            <p className="text-xs text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span>{callType === 'video' ? t.callVideoTitle : t.callAudioTitle}</span>
               <span aria-hidden="true">·</span>
               <span>{statusLabel}</span>
@@ -336,7 +336,7 @@ export function CallOverlay({
         </div>
       </div>
 
-      <div className="relative w-full max-w-4xl flex-1 my-6 rounded-2xl overflow-hidden bg-[#0F1623] border border-slate-800 flex items-center justify-center">
+      <div className="relative w-full max-w-4xl flex-1 min-h-0 my-4 sm:my-6 rounded-2xl overflow-hidden bg-[#0F1623] border border-slate-800 flex items-center justify-center">
         <audio ref={remoteAudioRef} autoPlay className="hidden" />
 
         {mediaError ? (
@@ -359,7 +359,7 @@ export function CallOverlay({
               </div>
             )}
 
-            <div className="absolute bottom-4 end-4 w-36 sm:w-48 aspect-video rounded-xl overflow-hidden border border-slate-700 bg-slate-900 shadow-lg">
+            <div className="absolute bottom-3 end-3 sm:bottom-4 sm:end-4 w-28 sm:w-44 aspect-video rounded-xl overflow-hidden border border-slate-700 bg-slate-900 shadow-lg">
               <video
                 ref={localVideoRef}
                 autoPlay

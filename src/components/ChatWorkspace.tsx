@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
   Camera,
   Check,
   CheckCheck,
@@ -73,6 +74,7 @@ import type {
   MessageAttachment,
 } from '../types/messaging';
 import {
+  initAudioUnlock,
   loadSoundPrefs,
   playMessageSound,
   saveSoundPrefs,
@@ -177,6 +179,11 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
   const [isDictating, setIsDictating] = useState(false);
   const [dictationNotice, setDictationNotice] = useState<string | null>(null);
+  const [incomingToast, setIncomingToast] = useState<{
+    convId: string;
+    title: string;
+    preview: string;
+  } | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -239,7 +246,9 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   }, [activeCallFromDb, callOverlay?.activeCallId]);
 
   useEffect(() => {
+    const cleanupAudio = initAudioUnlock();
     return () => {
+      cleanupAudio();
       recognitionRef.current?.stop();
     };
   }, []);
@@ -320,16 +329,25 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     }
 
     let shouldPlayReceive = false;
+    let toastCandidate: { convId: string; title: string; preview: string } | null = null;
     for (const conv of conversations) {
       const millis = conv.lastMessageAt?.toMillis?.() ?? 0;
       const prevMillis = seenConvTimestampsRef.current.get(conv.id) ?? 0;
       if (millis > prevMillis) {
         seenConvTimestampsRef.current.set(conv.id, millis);
-        if (conv.lastMessageText && conv.lastMessageSenderId && conv.lastMessageSenderId !== uid) {
+        if (conv.lastMessageSenderId && conv.lastMessageSenderId !== uid) {
           shouldPlayReceive = true;
+          const disp = getConversationDisplay(conv);
+          const previewText = conv.lastMessageText || t.incomingMsgLabel;
+          if (conv.id !== activeConvId) {
+            toastCandidate = {
+              convId: conv.id,
+              title: disp.title,
+              preview: previewText,
+            };
+          }
           if (soundPrefs.browserNotifications) {
-            const disp = getConversationDisplay(conv);
-            triggerBrowserNotification(disp.title, conv.lastMessageText, () => {
+            triggerBrowserNotification(disp.title, previewText, () => {
               setActiveConvId(conv.id);
             });
           }
@@ -340,7 +358,16 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     if (shouldPlayReceive) {
       playMessageSound('receive', soundPrefs);
     }
-  }, [authReady, uid, loadingConversations, conversations, soundPrefs]);
+    if (toastCandidate) {
+      setIncomingToast(toastCandidate);
+    }
+  }, [authReady, uid, loadingConversations, conversations, soundPrefs, activeConvId]);
+
+  useEffect(() => {
+    if (!incomingToast) return;
+    const timer = window.setTimeout(() => setIncomingToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [incomingToast]);
 
   // Mark incoming conversation previews as delivered ("Reçu") when user is online
   useEffect(() => {
@@ -639,7 +666,42 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const activeDisplay = activeConversation ? getConversationDisplay(activeConversation) : null;
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+    <div className="h-dvh w-full max-w-full overflow-hidden flex bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100">
+      {/* In-app incoming message banner */}
+      {incomingToast && (
+        <div className="fixed top-3 inset-x-3 sm:inset-x-auto sm:end-4 z-50 sm:w-80">
+          <div className="bg-white/95 dark:bg-[#0F1623]/95 backdrop-blur-md border border-indigo-200 dark:border-indigo-800 rounded-2xl shadow-xl p-3 flex items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveConvId(incomingToast.convId);
+                setIncomingToast(null);
+              }}
+              className="flex items-center gap-2.5 min-w-0 flex-1 text-start cursor-pointer"
+            >
+              <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <Bell className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                  {incomingToast.title}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                  {incomingToast.preview}
+                </p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIncomingToast(null)}
+              aria-label={t.close}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
       {/* Desktop Compact Navigation Rail */}
       <nav
         aria-label={t.homeTooltip}
@@ -735,16 +797,6 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
           <button
             type="button"
-            onClick={onToggleTheme}
-            aria-label={isDark ? t.themeLight : t.themeDark}
-            title={isDark ? t.themeLightTitle : t.themeDarkTitle}
-            className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-          >
-            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-
-          <button
-            type="button"
             onClick={() => setShowProfileModal(true)}
             title={t.myProfile}
             aria-label={t.myProfile}
@@ -763,12 +815,12 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       <aside
         className={`${
           activeConvId ? 'hidden md:flex' : 'flex'
-        } w-full md:w-80 lg:w-[320px] border-e border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1623] flex-col shrink-0 h-full`}
+        } w-full md:w-80 lg:w-[330px] border-e border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1623] flex-col shrink-0 h-full min-w-0`}
       >
         {/* Sidebar Top Header */}
-        <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2">
+        <div className="px-3 sm:px-4 py-3 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2">
           <div className="lg:hidden min-w-0">
-            <BrandLogo size="sm" />
+            <BrandLogo size="sm" compactMobile />
           </div>
           <div className="hidden lg:flex items-center gap-2 min-w-0">
             <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-white truncate">
@@ -776,15 +828,27 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {/* Light/Dark theme toggle placed right beside the language selector (Arabic side) on ALL screens */}
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={isDark ? t.themeLight : t.themeDark}
+              title={isDark ? t.themeLightTitle : t.themeDarkTitle}
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            >
+              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
             <LanguageSelector variant="dropdown" />
-            <PWAInstallButton compact />
+            <div className="hidden sm:inline-flex">
+              <PWAInstallButton compact />
+            </div>
             <button
               type="button"
               onClick={() => setShowSoundModal(true)}
               aria-label={t.soundsAndNotifs}
               title={t.soundsAndNotifs}
-              className={`lg:hidden p-2 rounded-xl transition-colors cursor-pointer ${
+              className={`lg:hidden min-h-[36px] min-w-[36px] flex items-center justify-center p-2 rounded-xl transition-colors cursor-pointer shrink-0 ${
                 soundPrefs.preset === 'silencieux'
                   ? 'text-slate-400 dark:text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
                   : 'text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60'
@@ -798,36 +862,22 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             </button>
             <button
               type="button"
-              onClick={onToggleTheme}
-              aria-label={isDark ? t.themeLight : t.themeDark}
-              title={isDark ? t.themeLightTitle : t.themeDarkTitle}
-              className="lg:hidden p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowProfileModal(true)}
-              aria-label={t.myProfile}
-              title={t.myProfile}
-              className="lg:hidden p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
               onClick={() => setShowNewModal(true)}
               aria-label={t.newConversation}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl transition-all shadow-2xs whitespace-nowrap shrink-0 cursor-pointer"
+              title={t.newConversation}
+              className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl transition-all shadow-2xs whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <MessageSquarePlus className="w-3.5 h-3.5" />
-              <span>{t.newShort}</span>
+              <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden min-[380px]:inline">{t.newShort}</span>
             </button>
           </div>
         </div>
 
         {/* Search & Filter Bar */}
         <div className="p-3 space-y-2.5 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="sm:hidden flex justify-end empty:hidden">
+            <PWAInstallButton compact />
+          </div>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -1012,7 +1062,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         <button
           type="button"
           onClick={() => setShowProfileModal(true)}
-          className="px-4 py-3 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-start cursor-pointer"
+          className="px-3 sm:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3 border-t border-slate-200/80 dark:border-slate-800/80 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors text-start cursor-pointer"
         >
           <Avatar
             name={profile?.displayName ?? user?.displayName ?? t.userFallback}
@@ -1027,6 +1077,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
               {phoneNumber || profile?.bio || user?.email}
             </p>
           </div>
+          <Settings className="w-4 h-4 text-slate-400 shrink-0 lg:hidden" />
         </button>
       </aside>
 
@@ -1039,8 +1090,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         {activeConversation && activeDisplay ? (
           <>
             {/* Conversation Header */}
-            <header className="px-4 sm:px-6 py-3 bg-white/90 dark:bg-[#0F1623]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-4 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
+            <header className="px-3 sm:px-6 py-2.5 sm:py-3 bg-white/90 dark:bg-[#0F1623]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -1048,7 +1099,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     setShowInfoDrawer(false);
                   }}
                   aria-label={t.backToChats}
-                  className="md:hidden p-2 -ms-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="md:hidden min-h-[40px] min-w-[40px] flex items-center justify-center -ms-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                 >
                   <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                 </button>
@@ -1068,7 +1119,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() =>
@@ -1079,7 +1130,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   }
                   aria-label={t.audioCallBtn}
                   title={t.audioCallBtn}
-                  className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
                 >
                   <Phone className="w-4 h-4" />
                 </button>
@@ -1093,7 +1144,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   }
                   aria-label={t.videoCallBtn}
                   title={t.videoCallBtn}
-                  className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
                 >
                   <Video className="w-4 h-4" />
                 </button>
@@ -1105,7 +1156,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   }}
                   aria-label={t.searchInThread}
                   title={t.searchInThread}
-                  className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
                     showThreadSearch
                       ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
                       : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
@@ -1118,7 +1169,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   onClick={() => setShowInfoDrawer((v) => !v)}
                   aria-label={t.threadDetails}
                   title={t.threadDetails}
-                  className={`p-2 rounded-xl transition-colors cursor-pointer ${
+                  className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
                     showInfoDrawer
                       ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
                       : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
@@ -1134,8 +1185,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
               activeCallFromDb.status === 'ringing' &&
               activeCallFromDb.callerId !== uid &&
               !callOverlay && (
-                <div className="px-4 sm:px-6 py-3 bg-indigo-600 text-white flex items-center justify-between gap-4 shrink-0">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div className="px-3 sm:px-6 py-2.5 sm:py-3 bg-indigo-600 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <PhoneIncoming className="w-5 h-5 shrink-0" />
                     <div className="min-w-0">
                       <p className="text-sm font-semibold truncate">
@@ -1151,11 +1202,11 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 ms-auto">
                     <button
                       type="button"
                       onClick={() => void endCallSession(activeConversation.id, activeCallFromDb.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-red-500 hover:bg-red-600 text-white rounded-lg transition-colors cursor-pointer"
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-red-500 hover:bg-red-600 text-white rounded-lg transition-colors cursor-pointer"
                     >
                       <PhoneOff className="w-3.5 h-3.5" />
                       <span>{t.decline}</span>
@@ -1170,7 +1221,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                           activeCallId: activeCallFromDb.id,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
                     >
                       {activeCallFromDb.callType === 'video' ? (
                         <Video className="w-3.5 h-3.5" />
@@ -1209,7 +1260,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             )}
 
             {/* Message Stream */}
-            <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+            <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-5">
               {loadingMessages ? (
                 <div className="space-y-4 max-w-4xl mx-auto">
                   {[1, 2, 3].map((n) => (
@@ -1316,7 +1367,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             </div>
 
             {/* Message Composer */}
-            <div className="px-3 sm:px-6 py-3 bg-white/95 dark:bg-[#0F1623]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 shrink-0">
+            <div className="px-3 sm:px-6 py-2.5 sm:py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#0F1623]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 shrink-0">
               <div className="max-w-4xl mx-auto space-y-2">
                 {editingMessage && (
                   <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-900/70 text-xs">
@@ -1483,7 +1534,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
                     {/* Send Choices Popover Menu */}
                     {showSendMenu && (
-                      <div className="absolute bottom-full start-0 mb-2 z-30 w-64 p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl space-y-1">
+                      <div className="absolute bottom-full start-0 mb-2 z-30 w-64 max-w-[calc(100vw-1.5rem)] p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl space-y-1">
                         {!editingMessage && (
                           <>
                             <button
@@ -1596,7 +1647,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     )}
 
                     {showComposerEmoji && (
-                      <div className="absolute bottom-full start-0 mb-2 z-30 flex items-center gap-1 p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg">
+                      <div className="absolute bottom-full start-0 mb-2 z-30 flex flex-wrap items-center gap-1 max-w-[calc(100vw-1.5rem)] p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg">
                         {ALLOWED_EMOJIS.map((emoji) => (
                           <button
                             key={emoji}
@@ -1781,7 +1832,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white dark:bg-[#0F1623] rounded-t-3xl md:rounded-2xl border-t md:border border-slate-200 dark:border-slate-800 shadow-2xl px-4 pb-6 pt-2.5 space-y-3"
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-white dark:bg-[#0F1623] rounded-t-3xl md:rounded-2xl border-t md:border border-slate-200 dark:border-slate-800 shadow-2xl px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2.5 space-y-3"
           >
             <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-1 md:hidden" />
 

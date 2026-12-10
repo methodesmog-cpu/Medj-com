@@ -145,7 +145,7 @@ export function MessageBubble({
         </div>
       )}
 
-      <div className={`max-w-[80%] sm:max-w-[68%] flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}>
+      <div className={`min-w-0 max-w-[85%] sm:max-w-[72%] lg:max-w-[68%] flex flex-col ${isOwn ? 'items-end' : 'items-start'}`}>
         {showHeader && (
           <div
             className={`flex items-center gap-2 mb-1 text-xs text-slate-500 dark:text-slate-400 ${
@@ -162,11 +162,11 @@ export function MessageBubble({
           </div>
         )}
 
-        <div className={`relative flex items-center gap-2 ${isOwn ? 'flex-row-reverse' : 'flex-row'}`}>
+        <div className={`relative max-w-full flex items-center gap-1.5 sm:gap-2 ${isOwn ? 'flex-row-reverse' : 'flex-row'}`}>
           {isEditing ? (
             <form
               onSubmit={(e) => void handleSaveEdit(e)}
-              className="w-full min-w-[240px] sm:min-w-[340px] bg-white dark:bg-[#0F1623] border border-indigo-300 dark:border-indigo-700 rounded-2xl p-3 space-y-2 shadow-sm"
+              className="w-full max-w-full sm:min-w-[320px] bg-white dark:bg-[#0F1623] border border-indigo-300 dark:border-indigo-700 rounded-2xl p-3 space-y-2 shadow-sm"
             >
               <textarea
                 rows={2}
@@ -207,7 +207,7 @@ export function MessageBubble({
                 if (target.closest('a, button')) return;
                 onOpenActions(message);
               }}
-              className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words whitespace-pre-wrap transition-shadow ${
+              className={`min-w-0 max-w-full px-3.5 sm:px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words [overflow-wrap:anywhere] whitespace-pre-wrap transition-shadow ${
                 onOpenActions ? 'cursor-pointer md:cursor-default' : ''
               } ${
                 isOwn

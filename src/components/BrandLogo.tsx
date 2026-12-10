@@ -3,26 +3,31 @@ import { useId } from 'react';
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
   iconOnly?: boolean;
+  compactMobile?: boolean;
 }
 
 const ICON_SIZES = {
-  sm: 'w-8 h-8',
-  md: 'w-9 h-9',
-  lg: 'w-11 h-11',
+  sm: 'w-7 h-7 sm:w-8 sm:h-8',
+  md: 'w-8 h-8 sm:w-9 sm:h-9',
+  lg: 'w-10 h-10 sm:w-11 sm:h-11',
 };
 
 const TEXT_SIZES = {
-  sm: 'text-base',
-  md: 'text-lg',
-  lg: 'text-2xl',
+  sm: 'text-sm sm:text-base',
+  md: 'text-base sm:text-lg',
+  lg: 'text-xl sm:text-2xl',
 };
 
-export function BrandLogo({ size = 'md', iconOnly = false }: BrandLogoProps) {
+export function BrandLogo({
+  size = 'md',
+  iconOnly = false,
+  compactMobile = false,
+}: BrandLogoProps) {
   const gradId = useId();
   const accentId = useId();
 
   return (
-    <div className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 select-none">
+    <div className="inline-flex items-center gap-2 sm:gap-2.5 whitespace-nowrap shrink-0 select-none">
       <svg
         viewBox="0 0 40 40"
         fill="none"
@@ -57,7 +62,9 @@ export function BrandLogo({ size = 'md', iconOnly = false }: BrandLogoProps) {
 
       {!iconOnly && (
         <span
-          className={`font-display ${TEXT_SIZES[size]} font-extrabold tracking-tight text-slate-900 dark:text-white`}
+          className={`font-display ${TEXT_SIZES[size]} font-extrabold tracking-tight text-slate-900 dark:text-white ${
+            compactMobile ? 'hidden min-[360px]:inline' : ''
+          }`}
         >
           MEDJ<span className="text-indigo-600 dark:text-indigo-400">-COM</span>
         </span>

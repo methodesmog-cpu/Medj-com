@@ -60,22 +60,22 @@ export function SoundSettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="sound-modal-title"
     >
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-xl flex flex-col max-h-[90dvh]">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             {prefs.preset === 'silencieux' ? (
-              <VolumeX className="w-4 h-4 text-slate-400" />
+              <VolumeX className="w-4 h-4 text-slate-400 shrink-0" />
             ) : (
-              <Volume2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <Volume2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
             )}
             <h2
               id="sound-modal-title"
-              className="font-display text-base font-semibold text-slate-900 dark:text-white"
+              className="font-display text-base font-semibold text-slate-900 dark:text-white truncate"
             >
               {t.soundsAndNotifs}
             </h2>
@@ -84,15 +84,15 @@ export function SoundSettingsModal({
             type="button"
             onClick={onClose}
             aria-label={t.close}
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
+        <div className="p-4 sm:p-5 space-y-5 flex-1 overflow-y-auto">
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 {t.soundChoice}
               </span>
@@ -101,16 +101,15 @@ export function SoundSettingsModal({
                   <button
                     type="button"
                     onClick={() => playMessageSound('send', prefs, true)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-950 transition-colors cursor-pointer"
                   >
                     <Play className="w-3 h-3" />
                     <span>{t.previewSend}</span>
                   </button>
-                  <span className="text-slate-300 dark:text-slate-700">·</span>
                   <button
                     type="button"
                     onClick={() => playMessageSound('receive', prefs, true)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100 dark:hover:bg-indigo-950 transition-colors cursor-pointer"
                   >
                     <Play className="w-3 h-3" />
                     <span>{t.previewReceive}</span>
@@ -185,7 +184,7 @@ export function SoundSettingsModal({
 
           <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
             <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
-              <div>
+              <div className="min-w-0">
                 <span className="block text-sm font-medium text-slate-900 dark:text-white">
                   {t.soundOnSendTitle}
                 </span>
@@ -197,12 +196,12 @@ export function SoundSettingsModal({
                 type="checkbox"
                 checked={prefs.soundOnSend}
                 onChange={(e) => update({ soundOnSend: e.target.checked })}
-                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600 shrink-0"
               />
             </label>
 
             <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
-              <div>
+              <div className="min-w-0">
                 <span className="block text-sm font-medium text-slate-900 dark:text-white">
                   {t.soundOnReceiveTitle}
                 </span>
@@ -214,14 +213,31 @@ export function SoundSettingsModal({
                 type="checkbox"
                 checked={prefs.soundOnReceive}
                 onChange={(e) => update({ soundOnReceive: e.target.checked })}
-                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600 shrink-0"
               />
             </label>
 
             <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
-              <div className="flex items-start gap-2.5">
+              <div className="min-w-0">
+                <span className="block text-sm font-medium text-slate-900 dark:text-white">
+                  {t.vibrateOnReceiveTitle}
+                </span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">
+                  {t.vibrateOnReceiveDesc}
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={prefs.vibrateOnReceive}
+                onChange={(e) => update({ vibrateOnReceive: e.target.checked })}
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600 shrink-0"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+              <div className="flex items-start gap-2.5 min-w-0">
                 <Bell className="w-4 h-4 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
-                <div>
+                <div className="min-w-0">
                   <span className="block text-sm font-medium text-slate-900 dark:text-white">
                     {t.browserNotifTitle}
                   </span>
@@ -234,7 +250,7 @@ export function SoundSettingsModal({
                 type="checkbox"
                 checked={prefs.browserNotifications}
                 onChange={(e) => void handleToggleBrowserNotifs(e.target.checked)}
-                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-600 shrink-0"
               />
             </label>
 
@@ -244,11 +260,11 @@ export function SoundSettingsModal({
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+        <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
+            className="min-h-[40px] px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer"
           >
             {t.done}
           </button>

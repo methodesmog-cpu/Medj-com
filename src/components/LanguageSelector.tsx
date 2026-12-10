@@ -114,7 +114,7 @@ export function LanguageSelector({
           onClick={() => setOpen((v) => !v)}
           aria-label={option.label}
           title={option.label}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1623] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 min-h-[36px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1623] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <FlagIcon code={option.code} className="w-4 h-3" />
           <span>{option.shortLabel}</span>
@@ -122,7 +122,7 @@ export function LanguageSelector({
         </button>
 
         {open && (
-          <div className="absolute end-0 mt-1.5 w-40 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg py-1 z-50">
+          <div className="absolute end-0 mt-1.5 w-40 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg py-1 z-50">
             {LANGUAGE_OPTIONS.map((item) => {
               const active = item.code === lang;
               return (
@@ -133,7 +133,7 @@ export function LanguageSelector({
                     setLang(item.code);
                     setOpen(false);
                   }}
-                  className={`w-full px-3 py-2 flex items-center gap-2.5 text-xs font-medium transition-colors cursor-pointer ${
+                  className={`w-full min-h-[40px] px-3 py-2 flex items-center gap-2.5 text-xs font-medium transition-colors cursor-pointer ${
                     active
                       ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
                       : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -154,7 +154,7 @@ export function LanguageSelector({
     <div
       role="group"
       aria-label="Language"
-      className="inline-flex items-center gap-1 p-1 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-100/80 dark:bg-[#0B101B]"
+      className="inline-flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-100/80 dark:bg-[#0B101B]"
     >
       {LANGUAGE_OPTIONS.map((item) => {
         const active = item.code === lang;
@@ -165,13 +165,13 @@ export function LanguageSelector({
             onClick={() => setLang(item.code)}
             title={`${item.label} (${item.countryName})`}
             aria-label={item.label}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               active
                 ? 'bg-white dark:bg-[#162033] text-slate-900 dark:text-white shadow-2xs border border-slate-200/70 dark:border-slate-700'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
-            <FlagIcon code={item.code} className="w-4 h-3" />
+            <FlagIcon code={item.code} className="w-3.5 h-2.5 sm:w-4 sm:h-3" />
             <span className={showFullNames ? 'inline' : 'hidden sm:inline'}>{item.label}</span>
             {!showFullNames && <span className="sm:hidden">{item.shortLabel}</span>}
           </button>

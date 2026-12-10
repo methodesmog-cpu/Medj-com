@@ -4,6 +4,7 @@ export interface SoundPreferences {
   preset: SoundPresetId;
   soundOnSend: boolean;
   soundOnReceive: boolean;
+  vibrateOnReceive: boolean;
   volume: number;
   browserNotifications: boolean;
 }
@@ -28,13 +29,15 @@ export const DEFAULT_SOUND_PREFS: SoundPreferences = {
   preset: 'cristal',
   soundOnSend: true,
   soundOnReceive: true,
-  volume: 0.7,
+  vibrateOnReceive: true,
+  volume: 0.8,
   browserNotifications: false,
 };
 
 let sharedAudioCtx: AudioContext | null = null;
+let audioUnlocked = false;
 
-function getAudioContext(): AudioContext | null {
+function getOrCreateAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   const Ctor =
     window.AudioContext ||
@@ -43,10 +46,62 @@ function getAudioContext(): AudioContext | null {
   if (!sharedAudioCtx) {
     sharedAudioCtx = new Ctor();
   }
-  if (sharedAudioCtx.state === 'suspended') {
-    void sharedAudioCtx.resume().catch(() => {});
-  }
   return sharedAudioCtx;
+}
+
+async function ensureAudioResumed(): Promise<AudioContext | null> {
+  const ctx = getOrCreateAudioContext();
+  if (!ctx) return null;
+  if (ctx.state === 'suspended') {
+    try {
+      await ctx.resume();
+    } catch {
+      // Autoplay blocked until next user gesture
+    }
+  }
+  return ctx;
+}
+
+/**
+ * Unlocks Web Audio on first user interaction so incoming receive chimes
+ * play reliably on iOS Safari and Android Chrome even before sending a message.
+ */
+export function initAudioUnlock(): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  const handleGesture = () => {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().then(() => {
+        audioUnlocked = true;
+      }).catch(() => {});
+    } else {
+      audioUnlocked = true;
+    }
+
+    if (!audioUnlocked) {
+      try {
+        const buffer = ctx.createBuffer(1, 1, 22050);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start(0);
+      } catch {
+        // Ignore
+      }
+    }
+  };
+
+  window.addEventListener('pointerdown', handleGesture, { passive: true });
+  window.addEventListener('touchstart', handleGesture, { passive: true });
+  window.addEventListener('keydown', handleGesture, { passive: true });
+
+  return () => {
+    window.removeEventListener('pointerdown', handleGesture);
+    window.removeEventListener('touchstart', handleGesture);
+    window.removeEventListener('keydown', handleGesture);
+  };
 }
 
 export function loadSoundPrefs(): SoundPreferences {
@@ -61,6 +116,8 @@ export function loadSoundPrefs(): SoundPreferences {
       preset: validPreset,
       soundOnSend: typeof parsed.soundOnSend === 'boolean' ? parsed.soundOnSend : true,
       soundOnReceive: typeof parsed.soundOnReceive === 'boolean' ? parsed.soundOnReceive : true,
+      vibrateOnReceive:
+        typeof parsed.vibrateOnReceive === 'boolean' ? parsed.vibrateOnReceive : true,
       volume:
         typeof parsed.volume === 'number' && parsed.volume >= 0.1 && parsed.volume <= 1
           ? parsed.volume
@@ -108,7 +165,18 @@ function playTone(
   gain.connect(ctx.destination);
 
   osc.start(start);
-  osc.stop(start + duration + 0.02);
+  osc.stop(start + duration + 0.025);
+}
+
+export function triggerHapticReceive(prefs: SoundPreferences): void {
+  if (!prefs.vibrateOnReceive || prefs.preset === 'silencieux') return;
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate([35, 35, 55]);
+    } catch {
+      // Ignore on unsupported platforms
+    }
+  }
 }
 
 export function playMessageSound(
@@ -122,50 +190,56 @@ export function playMessageSound(
     if (direction === 'receive' && !prefs.soundOnReceive) return;
   }
 
-  const ctx = getAudioContext();
-  if (!ctx) return;
+  if (direction === 'receive' && !forcePreview) {
+    triggerHapticReceive(prefs);
+  }
 
-  const amp = 0.16 * prefs.volume;
+  void ensureAudioResumed().then((ctx) => {
+    if (!ctx || ctx.state !== 'running') return;
 
-  if (direction === 'send') {
+    const amp = 0.24 * prefs.volume;
+
+    if (direction === 'send') {
+      switch (prefs.preset) {
+        case 'cristal':
+          playTone(ctx, 520, 880, 0, 0.09, amp, 'sine');
+          playTone(ctx, 1046, 1174, 0.045, 0.08, amp * 0.55, 'sine');
+          break;
+        case 'goutte':
+          playTone(ctx, 420, 790, 0, 0.09, amp, 'sine');
+          break;
+        case 'carillon':
+          playTone(ctx, 523.25, 523.25, 0, 0.075, amp * 0.85, 'triangle');
+          playTone(ctx, 659.25, 659.25, 0.055, 0.1, amp * 0.9, 'triangle');
+          break;
+        case 'impulsion':
+          playTone(ctx, 780, 920, 0, 0.065, amp * 0.9, 'sine');
+          break;
+      }
+      return;
+    }
+
+    // Receive notification chime
     switch (prefs.preset) {
       case 'cristal':
-        playTone(ctx, 587, 880, 0, 0.09, amp, 'sine');
+        playTone(ctx, 659.25, 659.25, 0, 0.12, amp, 'sine');
+        playTone(ctx, 987.77, 987.77, 0.095, 0.18, amp * 0.95, 'sine');
         break;
       case 'goutte':
-        playTone(ctx, 420, 760, 0, 0.08, amp, 'sine');
+        playTone(ctx, 480, 760, 0, 0.08, amp, 'sine');
+        playTone(ctx, 680, 980, 0.085, 0.11, amp * 0.9, 'sine');
         break;
       case 'carillon':
-        playTone(ctx, 523.25, 523.25, 0, 0.07, amp * 0.85, 'triangle');
-        playTone(ctx, 659.25, 659.25, 0.055, 0.09, amp * 0.9, 'triangle');
+        playTone(ctx, 523.25, 523.25, 0, 0.13, amp * 0.85, 'triangle');
+        playTone(ctx, 659.25, 659.25, 0.08, 0.14, amp * 0.85, 'triangle');
+        playTone(ctx, 783.99, 783.99, 0.16, 0.2, amp * 0.9, 'triangle');
         break;
       case 'impulsion':
-        playTone(ctx, 780, 720, 0, 0.055, amp * 0.9, 'sine');
+        playTone(ctx, 740, 740, 0, 0.07, amp, 'sine');
+        playTone(ctx, 932, 932, 0.095, 0.09, amp, 'sine');
         break;
     }
-    return;
-  }
-
-  // Receive sound
-  switch (prefs.preset) {
-    case 'cristal':
-      playTone(ctx, 659.25, 659.25, 0, 0.11, amp, 'sine');
-      playTone(ctx, 987.77, 987.77, 0.09, 0.16, amp * 0.95, 'sine');
-      break;
-    case 'goutte':
-      playTone(ctx, 480, 760, 0, 0.07, amp, 'sine');
-      playTone(ctx, 660, 920, 0.08, 0.09, amp * 0.85, 'sine');
-      break;
-    case 'carillon':
-      playTone(ctx, 523.25, 523.25, 0, 0.12, amp * 0.85, 'triangle');
-      playTone(ctx, 659.25, 659.25, 0.075, 0.13, amp * 0.85, 'triangle');
-      playTone(ctx, 783.99, 783.99, 0.15, 0.18, amp * 0.9, 'triangle');
-      break;
-    case 'impulsion':
-      playTone(ctx, 720, 720, 0, 0.06, amp, 'sine');
-      playTone(ctx, 880, 880, 0.09, 0.08, amp, 'sine');
-      break;
-  }
+  });
 }
 
 export async function requestBrowserNotifications(): Promise<boolean> {
@@ -195,12 +269,34 @@ export function triggerBrowserNotification(
   ) {
     return;
   }
+
+  const options: NotificationOptions = {
+    body: body || 'Nouveau message reçu',
+    icon: './pwa-192x192.png',
+    badge: './pwa-192x192.png',
+    tag: 'medj-com-message',
+  };
+
+  // Prefer Service Worker notification on mobile PWAs where window.Notification constructor throws
+  if ('serviceWorker' in navigator) {
+    void navigator.serviceWorker.ready
+      .then((reg) => reg.showNotification(title, options))
+      .catch(() => {
+        showDirectNotification(title, options, onClick);
+      });
+    return;
+  }
+
+  showDirectNotification(title, options, onClick);
+}
+
+function showDirectNotification(
+  title: string,
+  options: NotificationOptions,
+  onClick?: () => void
+): void {
   try {
-    const notif = new Notification(title, {
-      body: body || 'Nouveau message reçu',
-      icon: './pwa-192x192.png',
-      tag: 'medj-com-message',
-    });
+    const notif = new Notification(title, options);
     if (onClick) {
       notif.onclick = () => {
         window.focus();

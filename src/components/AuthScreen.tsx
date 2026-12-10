@@ -168,11 +168,11 @@ export function AuthScreen({ isDark, onToggleTheme }: AuthScreenProps) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 flex flex-col">
+    <div className="min-h-dvh overflow-x-hidden bg-slate-50 dark:bg-[#090D16] text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Top Bar Contract: 3 zones */}
       <header className="w-full border-b border-slate-200/80 dark:border-slate-800/80 bg-white/85 dark:bg-[#0F1623]/85 backdrop-blur-md sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-          <BrandLogo size="md" />
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-4">
+          <BrandLogo size="md" compactMobile />
 
           <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-400">
             <a
@@ -189,24 +189,26 @@ export function AuthScreen({ isDark, onToggleTheme }: AuthScreenProps) {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <LanguageSelector variant="inline" />
+          {/* Theme toggle placed right next to the Arabic language side */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={isDark ? t.themeLight : t.themeDark}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              title={isDark ? t.themeLightTitle : t.themeDarkTitle}
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center p-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1623] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+            <LanguageSelector variant="inline" />
           </div>
         </div>
       </header>
 
       {/* Main Hero + Sign Up / Sign In Card */}
       <main className="flex-1 flex flex-col justify-center">
-        <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 py-8 lg:py-14 space-y-12">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        <div className="max-w-6xl mx-auto w-full px-3 sm:px-6 py-6 sm:py-8 lg:py-14 space-y-10 sm:space-y-12">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-12 items-center">
             <div className="lg:col-span-6 space-y-6">
               <div className="space-y-4">
                 <h1 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-[1.15] [text-wrap:balance]">
@@ -303,11 +305,11 @@ export function AuthScreen({ isDark, onToggleTheme }: AuthScreenProps) {
                 ) : (
                   <>
                     {/* Primary Mode Switch: Sign Up / Sign In */}
-                    <div className="p-2 bg-slate-50/90 dark:bg-[#131C2E] border-b border-slate-200/80 dark:border-slate-800 grid grid-cols-2 gap-1.5">
+                    <div className="p-1.5 sm:p-2 bg-slate-50/90 dark:bg-[#131C2E] border-b border-slate-200/80 dark:border-slate-800 grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
                         onClick={() => switchCardMode('signup')}
-                        className={`py-2.5 px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`min-h-[42px] py-2 px-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           cardMode === 'signup'
                             ? 'bg-white dark:bg-[#0F1623] text-indigo-600 dark:text-indigo-400 shadow-2xs border border-slate-200/80 dark:border-slate-700'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -320,7 +322,7 @@ export function AuthScreen({ isDark, onToggleTheme }: AuthScreenProps) {
                       <button
                         type="button"
                         onClick={() => switchCardMode('signin')}
-                        className={`py-2.5 px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        className={`min-h-[42px] py-2 px-2.5 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           cardMode === 'signin'
                             ? 'bg-white dark:bg-[#0F1623] text-slate-900 dark:text-white shadow-2xs border border-slate-200/80 dark:border-slate-700'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -330,7 +332,7 @@ export function AuthScreen({ isDark, onToggleTheme }: AuthScreenProps) {
                       </button>
                     </div>
 
-                    <div className="p-6 sm:p-7 space-y-5">
+                    <div className="p-4 sm:p-7 space-y-4 sm:space-y-5">
                       {authError && (
                         <div
                           role="alert"

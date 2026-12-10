@@ -75,20 +75,26 @@ export function ConversationInfoDrawer({
   };
 
   return (
-    <aside className="w-full sm:w-80 border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full shrink-0">
-      <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-        <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
-          {t.threadDetails}
-        </h3>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t.close}
-          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
+    <>
+      <div
+        onClick={onClose}
+        aria-hidden="true"
+        className="fixed inset-0 z-30 bg-black/40 backdrop-blur-xs xl:hidden"
+      />
+      <aside className="fixed inset-y-0 end-0 z-40 w-[88vw] max-w-xs xl:static xl:z-auto xl:w-80 border-s border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full shrink-0 shadow-2xl xl:shadow-none">
+        <div className="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+            {t.threadDetails}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.close}
+            className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
         <div className="space-y-2">
@@ -283,6 +289,7 @@ export function ConversationInfoDrawer({
           </div>
         )}
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }
