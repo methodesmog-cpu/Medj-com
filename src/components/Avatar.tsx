@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Users } from 'lucide-react';
+import { sanitizePhotoUrl } from '../lib/validation';
 
 interface AvatarProps {
   name: string;
@@ -36,10 +37,12 @@ export function Avatar({ name, photoURL, isGroup = false, size = 'md' }: AvatarP
     );
   }
 
-  if (photoURL && !imgError) {
+  const safePhotoUrl = sanitizePhotoUrl(photoURL);
+
+  if (safePhotoUrl && !imgError) {
     return (
       <img
-        src={photoURL}
+        src={safePhotoUrl}
         alt={name}
         referrerPolicy="no-referrer"
         onError={() => setImgError(true)}

@@ -1,3 +1,5 @@
+import { isSafeWallpaperDataUrl } from './validation';
+
 export type WallpaperPresetId = 'sahara' | 'night' | 'ocean' | 'emerald';
 export type WallpaperId = 'default' | WallpaperPresetId | 'custom';
 
@@ -26,27 +28,23 @@ export function loadWallpaperPref(): WallpaperPref {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { id: 'default' };
     const parsed = JSON.parse(raw) as Partial<WallpaperPref>;
+    const validCustom = isSafeWallpaperDataUrl(parsed.customDataUrl)
+      ? parsed.customDataUrl
+      : undefined;
     if (
       parsed.id === 'sahara' ||
       parsed.id === 'night' ||
       parsed.id === 'ocean' ||
       parsed.id === 'emerald'
     ) {
-      return { id: parsed.id, customDataUrl: parsed.customDataUrl };
+      return { id: parsed.id, customDataUrl: validCustom };
     }
-    if (
-      parsed.id === 'custom' &&
-      typeof parsed.customDataUrl === 'string' &&
-      parsed.customDataUrl.startsWith('data:image/')
-    ) {
-      return { id: 'custom', customDataUrl: parsed.customDataUrl };
+    if (parsed.id === 'custom' && validCustom) {
+      return { id: 'custom', customDataUrl: validCustom };
     }
     return {
       id: 'default',
-      customDataUrl:
-        typeof parsed.customDataUrl === 'string' && parsed.customDataUrl.startsWith('data:image/')
-          ? parsed.customDataUrl
-          : undefined,
+      customDataUrl: validCustom,
     };
   } catch {
     return { id: 'default' };
@@ -64,9 +62,7 @@ export function saveWallpaperPref(pref: WallpaperPref): void {
 export function resolveWallpaperUrl(pref: WallpaperPref): string | null {
   if (pref.id === 'default') return null;
   if (pref.id === 'custom') {
-    return pref.customDataUrl && pref.customDataUrl.startsWith('data:image/')
-      ? pref.customDataUrl
-      : null;
+    return isSafeWallpaperDataUrl(pref.customDataUrl) ? pref.customDataUrl! : null;
   }
   const match = WALLPAPER_OPTIONS.find((opt) => opt.id === pref.id);
   return match ? match.src : null;

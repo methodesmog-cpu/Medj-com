@@ -22,8 +22,8 @@ export class ErrorBoundary extends React.Component<
     };
   }
 
-  componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error('ErrorBoundary caught:', error, info);
+  componentDidCatch() {
+    // Error handled safely by UI fallback
   }
 
   render() {
@@ -38,11 +38,8 @@ export class ErrorBoundary extends React.Component<
               </h2>
             </div>
             <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              L&apos;application a rencontré une erreur lors de l&apos;accès aux données. Rechargez la page pour reprendre votre session.
+              L&apos;application a rencontré un problème temporaire. Rechargez la page pour reprendre votre session en toute sécurité.
             </p>
-            <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-mono-tabular text-slate-700 dark:text-slate-300 break-words max-h-32 overflow-y-auto">
-              {this.state.message}
-            </div>
             <button
               type="button"
               onClick={() => window.location.reload()}

@@ -15,7 +15,9 @@ import { useLanguage } from '../contexts/LanguageContext';
 import {
   ALLOWED_EMOJIS,
   formatFileSize,
+  isSafeDataAttachmentUrl,
   isSafePreviewImageType,
+  sanitizeDownloadFilename,
   VALIDATION_CONSTANTS,
 } from '../lib/validation';
 import type { AllowedEmoji, DirectoryProfile, Message, MessageDeliveryStatus } from '../types/messaging';
@@ -85,12 +87,14 @@ export function MessageBubble({
     (emoji) => (message.reactions?.[emoji]?.length ?? 0) > 0
   );
 
+  const hasValidDataUrl = isSafeDataAttachmentUrl(message.attachmentData, message.attachmentType);
   const hasSafeImage = Boolean(
-    message.attachmentData &&
-      message.attachmentData.startsWith('data:image/') &&
+    hasValidDataUrl &&
+      message.attachmentData?.startsWith('data:image/') &&
       isSafePreviewImageType(message.attachmentType)
   );
-  const hasAttachment = Boolean(message.attachmentData && message.attachmentName);
+  const hasAttachment = Boolean(hasValidDataUrl && message.attachmentData && message.attachmentName);
+  const safeFileName = sanitizeDownloadFilename(message.attachmentName);
 
   const deliveryInfo: { status: MessageDeliveryStatus; label: string } | null = (() => {
     if (!isOwn) return null;
@@ -241,10 +245,10 @@ export function MessageBubble({
                         className="max-h-72 w-auto max-w-full rounded-xl object-cover border border-black/10 dark:border-white/10"
                       />
                       <div className="flex items-center justify-between gap-2 text-[11px] opacity-90">
-                        <span className="truncate">{message.attachmentName}</span>
+                        <span className="truncate">{safeFileName}</span>
                         <a
                           href={message.attachmentData}
-                          download={message.attachmentName}
+                          download={safeFileName}
                           className={`inline-flex items-center gap-1 font-medium underline shrink-0 ${
                             isOwn ? 'text-white' : 'text-indigo-600 dark:text-indigo-400'
                           }`}
@@ -257,7 +261,7 @@ export function MessageBubble({
                   ) : (
                     <a
                       href={message.attachmentData}
-                      download={message.attachmentName}
+                      download={safeFileName}
                       className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-colors ${
                         isOwn
                           ? 'bg-white/15 border-white/20 hover:bg-white/20 text-white'

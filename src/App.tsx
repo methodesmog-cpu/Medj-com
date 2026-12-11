@@ -10,7 +10,7 @@ import { LanguageProvider } from './contexts/LanguageContext';
 function AppShell() {
   const { authReady, user, needsEmailVerification } = useFirebase();
   const [isDark, setIsDark] = useState<boolean>(() => {
-    const saved = localStorage.getItem('medj-com-theme') ?? localStorage.getItem('liaison-theme');
+    const saved = localStorage.getItem('medj-com-theme');
     if (saved) return saved === 'dark';
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
   });

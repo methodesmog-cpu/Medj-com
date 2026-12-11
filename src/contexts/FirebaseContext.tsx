@@ -435,8 +435,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
         currentUser && (currentUser.emailVerified || currentUser.phoneNumber)
       );
       if (currentUser && isAuthorized) {
-        void syncUserDocuments(currentUser).catch((err) => {
-          console.error('Erreur de synchronisation du profil:', err);
+        void syncUserDocuments(currentUser).catch(() => {
+          // Profile sync retries automatically on next auth refresh
         });
       } else {
         setProfile(null);

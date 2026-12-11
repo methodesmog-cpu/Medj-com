@@ -88,7 +88,13 @@ export function sanitizePhotoUrl(url: string | null | undefined): string | undef
   if (!url) return undefined;
   const trimmed = url.trim();
   if (!trimmed || trimmed.length > VALIDATION_CONSTANTS.PHOTO_URL_MAX_LENGTH) return undefined;
-  return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
 }
 
 export function sanitizePhoneNumber(raw: string | null | undefined): string {
@@ -187,6 +193,39 @@ export function isSafePreviewImageType(mimeType?: string): boolean {
         mimeType.toLowerCase()
       )
   );
+}
+
+export function isSafeWallpaperDataUrl(dataUrl?: string): boolean {
+  if (typeof dataUrl !== 'string') return false;
+  return /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(dataUrl.trim());
+}
+
+export function isSafeDataAttachmentUrl(dataUrl?: string, mimeType?: string): boolean {
+  if (typeof dataUrl !== 'string') return false;
+  const trimmed = dataUrl.trim();
+  if (!trimmed || trimmed.length > VALIDATION_CONSTANTS.ATTACHMENT_DATA_MAX_LENGTH) {
+    return false;
+  }
+  const match = /^data:([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)(;[a-z0-9=._-]+)*,/i.exec(trimmed);
+  if (!match) return false;
+  const embeddedMime = match[1].toLowerCase();
+  if (
+    BLOCKED_ATTACHMENT_TYPES.has(embeddedMime) ||
+    embeddedMime === 'application/xhtml+xml' ||
+    embeddedMime === 'text/xml' ||
+    embeddedMime === 'application/xml'
+  ) {
+    return false;
+  }
+  if (mimeType && BLOCKED_ATTACHMENT_TYPES.has(mimeType.toLowerCase())) {
+    return false;
+  }
+  return true;
+}
+
+export function sanitizeDownloadFilename(name?: string): string {
+  const cleaned = (name ?? '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim();
+  return cleaned.slice(0, VALIDATION_CONSTANTS.ATTACHMENT_NAME_MAX_LENGTH) || 'fichier';
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
