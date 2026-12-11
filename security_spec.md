@@ -7,6 +7,7 @@
 3. **Appartenance aux conversations (`/conversations/{conversationId}`)**: Un utilisateur ne peut lire, lister ou modifier une conversation que si son `uid` figure dans `participantIds` (liste bornée entre 1 et 25 membres). Les listes d'accusés `lastMessageDeliveredTo` et `lastMessageReadBy` sont également bornées à 25 UIDs.
 4. **Master Gate sur les messages (`/conversations/{conversationId}/messages/{messageId}`)**: L'accès en lecture, création, modification ou suppression d'un message vérifie via `get()` que la conversation parente existe et que `request.auth.uid` fait partie de ses `participantIds`. Les pièces jointes sont strictement bornées (`attachmentData` <= 420 Ko), et les accusés (`deliveredTo`, `readBy`) ne peuvent qu'ajouter le UID de l'utilisateur courant.
 5. **Intégrité d'auteur et horodatage serveur**: `senderId` et `createdBy` doivent correspondre strictement à `request.auth.uid` à la création et sont immuables. `createdAt` et `updatedAt` doivent valoir `request.time`.
+6. **Liste de blocage privée (`/users/{userId}/blocked/{blockedUid}`)**: Strictement réservée au propriétaire (`isOwner(userId)`). Lorsqu'un contact est bloqué dans une conversation directe (`type == 'direct'`), la création de nouveaux messages et le lancement d'appels audio/vidéo sont rejetés côté serveur pour les deux participants.
 
 ## Les 12 charges malveillantes (« Dirty Dozen ») devant échouer avec PERMISSION_DENIED
 

@@ -369,12 +369,43 @@
         "candidateStr",
         "createdAt"
       ]
+    },
+    "BlockedContact": {
+      "title": "BlockedContact",
+      "description": "Private blocklist entry identifying a user blocked by the owning user.",
+      "type": "object",
+      "properties": {
+        "blockedUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["blockedUid", "displayName", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserPrivate" },
       "description": "Private user account records with PII isolated to the owner."
+    },
+    "/users/{userId}/blocked/{blockedUid}": {
+      "schema": { "$ref": "#/entities/BlockedContact" },
+      "description": "Private list of blocked contacts strictly owned and managed by the user."
     },
     "/directory/{userId}": {
       "schema": { "$ref": "#/entities/DirectoryProfile" },

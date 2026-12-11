@@ -135,14 +135,20 @@ service cloud.firestore {
 
     function isValidReactionsMap(reactions) {
       return reactions is map
-        && reactions.keys().size() <= 6
-        && reactions.keys().hasOnly(['👍', '❤️', '😂', '😮', '🎉', '🙏'])
+        && reactions.keys().size() <= 12
+        && reactions.keys().hasOnly(['👍', '❤️', '😂', '😮', '🎉', '🙏', '🔥', '👏', '😍', '😢', '🤔', '💯'])
         && isValidReactionList(reactions, '👍')
         && isValidReactionList(reactions, '❤️')
         && isValidReactionList(reactions, '😂')
         && isValidReactionList(reactions, '😮')
         && isValidReactionList(reactions, '🎉')
-        && isValidReactionList(reactions, '🙏');
+        && isValidReactionList(reactions, '🙏')
+        && isValidReactionList(reactions, '🔥')
+        && isValidReactionList(reactions, '👏')
+        && isValidReactionList(reactions, '😍')
+        && isValidReactionList(reactions, '😢')
+        && isValidReactionList(reactions, '🤔')
+        && isValidReactionList(reactions, '💯');
     }
 
     function isValidAttachment(data) {
@@ -246,6 +252,18 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidBlockedContact(data, blockedUid) {
+      return data.keys().hasAll(['blockedUid', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['blockedUid', 'displayName', 'photoURL', 'createdAt'])
+        && isValidId(data.blockedUid)
+        && data.blockedUid == blockedUid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && isOptionalString(data, 'photoURL', 500)
+        && data.createdAt is timestamp;
+    }
+
     // 4. Master Gate Helpers
     function conversationExists(convId) {
       return exists(/databases/$(database)/documents/conversations/$(convId));
@@ -260,6 +278,17 @@ service cloud.firestore {
         && isValidId(convId)
         && conversationExists(convId)
         && request.auth.uid in getConversation(convId).participantIds;
+    }
+
+    function isBlockedPair(uidA, uidB) {
+      return exists(/databases/$(database)/documents/users/$(uidA)/blocked/$(uidB))
+        || exists(/databases/$(database)/documents/users/$(uidB)/blocked/$(uidA));
+    }
+
+    function isConversationBlocked(convData) {
+      return convData.type == 'direct'
+        && convData.participantIds.size() == 2
+        && isBlockedPair(convData.participantIds[0], convData.participantIds[1]);
     }
 
     function callExists(convId, callId) {
@@ -283,6 +312,19 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'phoneNumber', 'updatedAt']);
       allow delete: if false;
+
+      match /blocked/{blockedUid} {
+        allow get: if isValidId(userId) && isValidId(blockedUid) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId)
+          && isValidId(blockedUid)
+          && blockedUid != userId
+          && isOwner(userId)
+          && isValidBlockedContact(incoming(), blockedUid)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(blockedUid) && isOwner(userId);
+      }
     }
 
     match /directory/{userId} {
@@ -317,7 +359,8 @@ service cloud.firestore {
         && request.auth.uid in incoming().participantIds
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && incoming().lastMessageAt == request.time;
+        && incoming().lastMessageAt == request.time
+        && !isConversationBlocked(incoming());
 
       allow update: if isVerified()
         && isValidId(conversationId)
@@ -337,6 +380,7 @@ service cloud.firestore {
             ])
             && incoming().lastMessageAt == request.time
             && (!( 'lastMessageSenderId' in incoming() ) || incoming().lastMessageSenderId == request.auth.uid || incoming().lastMessageSenderId == '')
+            && (('lastMessageSenderId' in incoming() && incoming().lastMessageSenderId == '') || !isConversationBlocked(existing()))
           ) ||
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageDeliveredTo', 'lastMessageReadBy', 'updatedAt'])
@@ -370,7 +414,10 @@ service cloud.firestore {
 
       allow delete: if isVerified()
         && isValidId(conversationId)
-        && existing().createdBy == request.auth.uid;
+        && (
+          existing().createdBy == request.auth.uid ||
+          (existing().type == 'direct' && request.auth.uid in existing().participantIds)
+        );
 
       match /messages/{messageId} {
         allow get: if isValidId(messageId) && isConversationParticipant(conversationId);
@@ -383,7 +430,8 @@ service cloud.firestore {
           && incoming().edited == false
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && isConversationParticipant(conversationId);
+          && isConversationParticipant(conversationId)
+          && !isConversationBlocked(getConversation(conversationId));
 
         allow update: if isVerified()
           && isValidId(messageId)
@@ -430,7 +478,8 @@ service cloud.firestore {
           && incoming().status == 'ringing'
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && isConversationParticipant(conversationId);
+          && isConversationParticipant(conversationId)
+          && !isConversationBlocked(getConversation(conversationId));
 
         allow update: if isVerified()
           && isValidId(callId)

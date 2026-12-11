@@ -351,6 +351,53 @@ export const TRANSLATIONS = {
     installIphone: 'Installer sur iPhone',
     installIphoneTitle: 'Installer MEDJ-COM sur iPhone',
     understood: 'Compris',
+
+    // Phone Recipient Lookup
+    addByPhoneTitle: 'Ajouter un destinataire par numéro',
+    addByPhonePlaceholder: 'Ex. +213 5 51 23 45 67 ou 0551234567',
+    addByPhoneBtn: 'Chercher',
+    searchingPhone: 'Recherche...',
+    phoneNotRegistered: 'Aucun compte inscrit avec ce numéro de téléphone.',
+    phoneInvalidHint: 'Saisissez au moins 6 chiffres (avec ou sans indicatif).',
+    addMemberByPhoneBtn: 'Ajouter par numéro',
+
+    // Block Contacts
+    blockContact: 'Bloquer le contact',
+    unblockContact: 'Débloquer le contact',
+    confirmBlockContact:
+      'Bloquer ce contact ? Vous ne recevrez plus de messages ni d’appels de sa part.',
+    contactBlockedBadge: 'Bloqué',
+    contactBlockedBanner: 'Vous avez bloqué ce contact. Débloquez-le pour reprendre la discussion.',
+    blockedContactsTitle: 'Contacts bloqués',
+    noBlockedContacts: 'Aucun contact bloqué.',
+    blockedByPeerError: 'Impossible d’envoyer ce message : la discussion est bloquée.',
+    callBlockedHint: 'Les appels sont désactivés avec un contact bloqué.',
+
+    // Chat Wallpapers
+    wallpaperBtn: 'Arrière-plan',
+    wallpaperModalTitle: 'Image d’arrière-plan',
+    wallpaperModalSubtitle: 'Choisissez un décor pour vos discussions ou importez votre image.',
+    wallpaperDefault: 'Par défaut',
+    wallpaperCustomUpload: 'Importer une image',
+    wallpaperCustomTitle: 'Image personnalisée',
+    wallpaperRemoveCustom: 'Supprimer l’image personnalisée',
+    wallpaperSahara: 'Dunes du Sahara',
+    wallpaperNight: 'Nuit étoilée',
+    wallpaperOcean: 'Brume océane',
+    wallpaperEmerald: 'Forêt émeraude',
+
+    // Direct Contact & Header Actions
+    addContactBtn: 'Ajouter contact',
+    blockShort: 'Bloquer',
+    unblockShort: 'Débloquer',
+    deleteContactBtn: 'Supprimer le contact',
+    blockAndDeleteBtn: 'Bloquer et supprimer',
+    confirmBlockAndDelete:
+      'Bloquer ce contact et supprimer cette discussion ? Vous pourrez toujours le débloquer depuis Mon profil.',
+    confirmDeleteContact:
+      'Supprimer ce contact de votre liste et effacer la discussion ?',
+    noMessageToEditYet: 'Aucun message envoyé à modifier pour l’instant',
+    noMessageToDeleteYet: 'Aucun message à supprimer pour l’instant',
   },
 
   ar: {
@@ -659,6 +706,51 @@ export const TRANSLATIONS = {
     installIphone: 'تثبيت على iPhone',
     installIphoneTitle: 'تثبيت MEDJ-COM على iPhone',
     understood: 'فهمت',
+
+    // Phone Recipient Lookup
+    addByPhoneTitle: 'إضافة مستلم برقم الهاتف',
+    addByPhonePlaceholder: 'مثال: +213551234567 أو 0551234567',
+    addByPhoneBtn: 'بحث',
+    searchingPhone: 'جارٍ البحث...',
+    phoneNotRegistered: 'لم يتم العثور على حساب مسجل بهذا الرقم.',
+    phoneInvalidHint: 'أدخل 6 أرقام على الأقل (مع رمز الدولة أو بدونه).',
+    addMemberByPhoneBtn: 'إضافة بالرقم',
+
+    // Block Contacts
+    blockContact: 'حظر جهة الاتصال',
+    unblockContact: 'إلغاء حظر جهة الاتصال',
+    confirmBlockContact: 'حظر جهة الاتصال هذه؟ لن تستلم منها رسائل أو مكالمات بعد الآن.',
+    contactBlockedBadge: 'محظور',
+    contactBlockedBanner: 'لقد قمت بحظر جهة الاتصال هذه. قم بإلغاء الحظر لمتابعة المحادثة.',
+    blockedContactsTitle: 'جهات الاتصال المحظورة',
+    noBlockedContacts: 'لا توجد جهات اتصال محظورة.',
+    blockedByPeerError: 'تعذر إرسال الرسالة: هذه المحادثة محظورة.',
+    callBlockedHint: 'المكالمات معطلة مع جهة اتصال محظورة.',
+
+    // Chat Wallpapers
+    wallpaperBtn: 'خلفية المحادثة',
+    wallpaperModalTitle: 'صورة خلفية المحادثة',
+    wallpaperModalSubtitle: 'اختر خلفية للمحادثات أو أضف صورتك الخاصة.',
+    wallpaperDefault: 'الافتراضية',
+    wallpaperCustomUpload: 'استيراد صورة',
+    wallpaperCustomTitle: 'صورة مخصصة',
+    wallpaperRemoveCustom: 'إزالة الصورة المخصصة',
+    wallpaperSahara: 'كثبان الصحراء',
+    wallpaperNight: 'ليل ونجوم',
+    wallpaperOcean: 'ضباب المحيط',
+    wallpaperEmerald: 'غابة زمردية',
+
+    // Direct Contact & Header Actions
+    addContactBtn: 'إضافة جهة اتصال',
+    blockShort: 'حظر',
+    unblockShort: 'إلغاء الحظر',
+    deleteContactBtn: 'حذف جهة الاتصال',
+    blockAndDeleteBtn: 'حظر وحذف',
+    confirmBlockAndDelete:
+      'حظر جهة الاتصال وحذف هذه المحادثة؟ يمكنك دائماً إلغاء الحظر من ملفي الشخصي.',
+    confirmDeleteContact: 'حذف جهة الاتصال هذه ومسح المحادثة؟',
+    noMessageToEditYet: 'لا توجد رسالة مرسلة لتعديلها بعد',
+    noMessageToDeleteYet: 'لا توجد رسالة لحذفها بعد',
   },
 
   en: {
@@ -971,6 +1063,52 @@ export const TRANSLATIONS = {
     installIphone: 'Install on iPhone',
     installIphoneTitle: 'Install MEDJ-COM on iPhone',
     understood: 'Got it',
+
+    // Phone Recipient Lookup
+    addByPhoneTitle: 'Add recipient by phone number',
+    addByPhonePlaceholder: 'e.g. +213551234567 or 0551234567',
+    addByPhoneBtn: 'Find',
+    searchingPhone: 'Searching...',
+    phoneNotRegistered: 'No account found with this phone number.',
+    phoneInvalidHint: 'Enter at least 6 digits (with or without country code).',
+    addMemberByPhoneBtn: 'Add by phone',
+
+    // Block Contacts
+    blockContact: 'Block contact',
+    unblockContact: 'Unblock contact',
+    confirmBlockContact:
+      'Block this contact? You will no longer receive messages or calls from them.',
+    contactBlockedBadge: 'Blocked',
+    contactBlockedBanner: 'You blocked this contact. Unblock to resume chatting.',
+    blockedContactsTitle: 'Blocked contacts',
+    noBlockedContacts: 'No blocked contacts.',
+    blockedByPeerError: 'Unable to send message: this chat is blocked.',
+    callBlockedHint: 'Calls are disabled while this contact is blocked.',
+
+    // Chat Wallpapers
+    wallpaperBtn: 'Background',
+    wallpaperModalTitle: 'Chat background',
+    wallpaperModalSubtitle: 'Choose a backdrop for your chats or upload your own image.',
+    wallpaperDefault: 'Default',
+    wallpaperCustomUpload: 'Upload image',
+    wallpaperCustomTitle: 'Custom image',
+    wallpaperRemoveCustom: 'Remove custom image',
+    wallpaperSahara: 'Sahara dunes',
+    wallpaperNight: 'Starry night',
+    wallpaperOcean: 'Ocean mist',
+    wallpaperEmerald: 'Emerald forest',
+
+    // Direct Contact & Header Actions
+    addContactBtn: 'Add contact',
+    blockShort: 'Block',
+    unblockShort: 'Unblock',
+    deleteContactBtn: 'Delete contact',
+    blockAndDeleteBtn: 'Block & delete',
+    confirmBlockAndDelete:
+      'Block this contact and delete this chat? You can always unblock them later from My profile.',
+    confirmDeleteContact: 'Delete this contact and clear the chat?',
+    noMessageToEditYet: 'No sent message to edit yet',
+    noMessageToDeleteYet: 'No message to delete yet',
   },
 } as const;
 

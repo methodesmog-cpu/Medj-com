@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Ban,
   Bell,
   Camera,
   Check,
@@ -8,6 +9,7 @@ import {
   Clock,
   Copy,
   FileText,
+  Image as ImageIcon,
   Info,
   MessageCircle,
   MessageSquare,
@@ -15,6 +17,7 @@ import {
   Mic,
   MicOff,
   Moon,
+  MoreVertical,
   Paperclip,
   Pencil,
   Phone,
@@ -25,10 +28,12 @@ import {
   Search,
   Send,
   Settings,
+  ShieldCheck,
   Smile,
   Sun,
   Trash2,
   User,
+  UserPlus,
   Users,
   Video,
   Volume2,
@@ -39,6 +44,7 @@ import { useFirebase } from '../contexts/FirebaseContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
   ALLOWED_EMOJIS,
+  COMPOSER_EMOJIS,
   formatFileSize,
   isSafePreviewImageType,
   prepareFileAttachment,
@@ -49,6 +55,7 @@ import { endCallSession, subscribeToActiveCall } from '../services/callService';
 import {
   acknowledgeConversationDelivered,
   acknowledgeMessagesReceipt,
+  blockContact,
   createDirectConversation,
   createGroupConversation,
   deleteConversation,
@@ -58,14 +65,17 @@ import {
   leaveGroupConversation,
   renameGroupConversation,
   sendMessage,
+  subscribeToBlockedContacts,
   subscribeToConversations,
   subscribeToDirectory,
   subscribeToMessages,
   toggleMessageReaction,
+  unblockContact,
   updateGroupParticipants,
 } from '../services/messagingService';
 import type {
   AllowedEmoji,
+  BlockedContact,
   CallSession,
   CallType,
   Conversation,
@@ -81,6 +91,12 @@ import {
   triggerBrowserNotification,
   type SoundPreferences,
 } from '../lib/soundEngine';
+import {
+  loadWallpaperPref,
+  resolveWallpaperUrl,
+  saveWallpaperPref,
+  type WallpaperPref,
+} from '../lib/wallpapers';
 import { Avatar } from './Avatar';
 import { BrandLogo } from './BrandLogo';
 import { CallOverlay } from './CallOverlay';
@@ -91,6 +107,7 @@ import { NewConversationModal } from './NewConversationModal';
 import { ProfileModal } from './ProfileModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { SoundSettingsModal } from './SoundSettingsModal';
+import { WallpaperModal } from './WallpaperModal';
 
 interface ChatWorkspaceProps {
   isDark: boolean;
@@ -138,6 +155,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const uid = user?.uid ?? '';
 
   const [directory, setDirectory] = useState<DirectoryProfile[]>([]);
+  const [blockedContacts, setBlockedContacts] = useState<BlockedContact[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loadingConversations, setLoadingConversations] = useState(true);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
@@ -152,10 +170,13 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const [showNewModal, setShowNewModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showSoundModal, setShowSoundModal] = useState(false);
+  const [showWallpaperModal, setShowWallpaperModal] = useState(false);
   const [soundPrefs, setSoundPrefs] = useState<SoundPreferences>(() => loadSoundPrefs());
+  const [wallpaperPref, setWallpaperPref] = useState<WallpaperPref>(() => loadWallpaperPref());
   const [dismissPhonePrompt, setDismissPhonePrompt] = useState(false);
 
   const [composerText, setComposerText] = useState('');
+  const [composerError, setComposerError] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [pendingAttachment, setPendingAttachment] = useState<MessageAttachment | null>(null);
@@ -164,6 +185,15 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const [showComposerEmoji, setShowComposerEmoji] = useState(false);
   const [showSendMenu, setShowSendMenu] = useState(false);
   const [confirmLastMsgDelete, setConfirmLastMsgDelete] = useState(false);
+  const [headerContactConfirm, setHeaderContactConfirm] = useState<'block' | 'delete' | null>(null);
+  const [headerActionBusy, setHeaderActionBusy] = useState(false);
+  const [contactContextMenu, setContactContextMenu] = useState<{
+    conv: Conversation;
+    x: number;
+    y: number;
+    confirmDelete: boolean;
+  } | null>(null);
+  const [contextMenuBusy, setContextMenuBusy] = useState(false);
   const [mobileActionMessage, setMobileActionMessage] = useState<Message | null>(null);
   const [confirmMobileDelete, setConfirmMobileDelete] = useState(false);
   const [copiedNotice, setCopiedNotice] = useState(false);
@@ -190,6 +220,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const contactContextMenuRef = useRef<HTMLDivElement | null>(null);
   const deliveredConvCacheRef = useRef<Set<string>>(new Set());
   const initialConvHydratedRef = useRef(false);
   const seenConvTimestampsRef = useRef<Map<string, number>>(new Map());
@@ -201,6 +232,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       setDirectory(profiles);
     });
 
+    const unsubBlocked = subscribeToBlockedContacts(uid, (blocked) => {
+      setBlockedContacts(blocked);
+    });
+
     const unsubConvs = subscribeToConversations(uid, (list) => {
       setConversations(list);
       setLoadingConversations(false);
@@ -208,6 +243,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
     return () => {
       unsubDir();
+      unsubBlocked();
       unsubConvs();
     };
   }, [authReady, uid]);
@@ -259,6 +295,16 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     }
   }, [messages.length, activeConvId, threadSearch]);
 
+  const blockedUids = useMemo(
+    () => new Set(blockedContacts.map((b) => b.blockedUid)),
+    [blockedContacts]
+  );
+
+  const activeWallpaperUrl = useMemo(
+    () => resolveWallpaperUrl(wallpaperPref),
+    [wallpaperPref]
+  );
+
   const directoryMap = useMemo(() => {
     const map = new Map<string, DirectoryProfile>();
     for (const item of directory) {
@@ -275,6 +321,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         photoURL: undefined,
         isGroup: true,
         subtitle: `${count} ${count > 1 ? t.participantPlural : t.participantSingular}`,
+        directPeerUid: null as string | null,
       };
     }
 
@@ -284,16 +331,18 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         photoURL: profile?.photoURL ?? user?.photoURL ?? undefined,
         isGroup: false,
         subtitle: t.personalSpace,
+        directPeerUid: null as string | null,
       };
     }
 
-    const otherUid = conv.participantIds.find((id) => id !== uid);
+    const otherUid = conv.participantIds.find((id) => id !== uid) ?? null;
     const otherProfile = otherUid ? directoryMap.get(otherUid) : undefined;
     return {
       title: otherProfile?.displayName ?? conv.title,
       photoURL: otherProfile?.photoURL,
       isGroup: false,
       subtitle: otherProfile?.bio || t.directChatLabel,
+      directPeerUid: otherUid,
     };
   };
 
@@ -301,6 +350,55 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     () => conversations.find((c) => c.id === activeConvId) ?? null,
     [conversations, activeConvId]
   );
+
+  const activeDirectPeerUid = useMemo(() => {
+    if (!activeConversation || activeConversation.type !== 'direct' || activeConversation.participantIds.length !== 2) {
+      return null;
+    }
+    return activeConversation.participantIds.find((id) => id !== uid) ?? null;
+  }, [activeConversation, uid]);
+
+  const isActivePeerBlocked = Boolean(activeDirectPeerUid && blockedUids.has(activeDirectPeerUid));
+
+  const canDeleteActiveConv = Boolean(
+    activeConversation &&
+      (activeConversation.createdBy === uid ||
+        (activeConversation.type === 'direct' && activeConversation.participantIds.includes(uid)))
+  );
+
+  useEffect(() => {
+    setHeaderContactConfirm(null);
+    setContactContextMenu(null);
+    setShowSendMenu(false);
+    setShowComposerEmoji(false);
+    setConfirmLastMsgDelete(false);
+  }, [activeConvId]);
+
+  const openContactContextMenu = (e: React.MouseEvent, conv: Conversation) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const menuWidth = 256;
+    const menuHeight = 270;
+    const clampedX = Math.max(12, Math.min(e.clientX, window.innerWidth - menuWidth - 12));
+    const clampedY = Math.max(12, Math.min(e.clientY, window.innerHeight - menuHeight - 12));
+    setContactContextMenu({ conv, x: clampedX, y: clampedY, confirmDelete: false });
+  };
+
+  useEffect(() => {
+    if (!contactContextMenu || !contactContextMenuRef.current) return;
+    const el = contactContextMenuRef.current;
+    el.style.left = `${contactContextMenu.x}px`;
+    el.style.top = `${contactContextMenu.y}px`;
+  }, [contactContextMenu]);
+
+  useEffect(() => {
+    if (!contactContextMenu) return;
+    const handleKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setContactContextMenu(null);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [contactContextMenu]);
 
   useEffect(() => {
     if (activeConvId && !loadingConversations && !activeConversation) {
@@ -335,7 +433,11 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       const prevMillis = seenConvTimestampsRef.current.get(conv.id) ?? 0;
       if (millis > prevMillis) {
         seenConvTimestampsRef.current.set(conv.id, millis);
-        if (conv.lastMessageSenderId && conv.lastMessageSenderId !== uid) {
+        if (
+          conv.lastMessageSenderId &&
+          conv.lastMessageSenderId !== uid &&
+          !blockedUids.has(conv.lastMessageSenderId)
+        ) {
           shouldPlayReceive = true;
           const disp = getConversationDisplay(conv);
           const previewText = conv.lastMessageText || t.incomingMsgLabel;
@@ -361,7 +463,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     if (toastCandidate) {
       setIncomingToast(toastCandidate);
     }
-  }, [authReady, uid, loadingConversations, conversations, soundPrefs, activeConvId]);
+  }, [authReady, uid, loadingConversations, conversations, soundPrefs, activeConvId, blockedUids]);
 
   useEffect(() => {
     if (!incomingToast) return;
@@ -504,7 +606,8 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
   const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!activeConvId || !uid || isSending || isPreparingAttachment) return;
+    if (!activeConvId || !uid || isSending || isPreparingAttachment || isActivePeerBlocked) return;
+    setComposerError(null);
     const trimmed = composerText.trim();
 
     if (editingMessage) {
@@ -553,6 +656,13 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         currentAttachment
       );
       playMessageSound('send', soundPrefs);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+        setComposerError(t.blockedByPeerError);
+      } else {
+        setComposerError(msg);
+      }
     } finally {
       setIsSending(false);
       composerRef.current?.focus();
@@ -564,6 +674,11 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     saveSoundPrefs(next);
   };
 
+  const handleChangeWallpaperPref = (next: WallpaperPref) => {
+    setWallpaperPref(next);
+    saveWallpaperPref(next);
+  };
+
   const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -573,20 +688,30 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
   const handleEditMessage = async (messageId: string, newText: string) => {
     if (!activeConvId || !uid) return;
-    const latestId = messages[messages.length - 1]?.id;
-    await editMessage(activeConvId, messageId, newText, messageId === latestId, uid);
+    setComposerError(null);
+    try {
+      const latestId = messages[messages.length - 1]?.id;
+      await editMessage(activeConvId, messageId, newText, messageId === latestId, uid);
+    } catch (err) {
+      setComposerError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleDeleteMessage = async (messageId: string) => {
     if (!activeConvId) return;
-    const idx = messages.findIndex((m) => m.id === messageId);
-    const isLatest = idx === messages.length - 1;
-    const previousMsg = idx > 0 ? messages[idx - 1] : null;
-    if (editingMessage?.id === messageId) {
-      setEditingMessage(null);
-      setComposerText('');
+    setComposerError(null);
+    try {
+      const idx = messages.findIndex((m) => m.id === messageId);
+      const isLatest = idx === messages.length - 1;
+      const previousMsg = idx > 0 ? messages[idx - 1] : null;
+      if (editingMessage?.id === messageId) {
+        setEditingMessage(null);
+        setComposerText('');
+      }
+      await deleteMessage(activeConvId, messageId, previousMsg, isLatest);
+    } catch (err) {
+      setComposerError(err instanceof Error ? err.message : String(err));
     }
-    await deleteMessage(activeConvId, messageId, previousMsg, isLatest);
   };
 
   const handleToggleReaction = async (messageId: string, emoji: AllowedEmoji) => {
@@ -595,10 +720,32 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     await toggleMessageReaction(activeConvId, messageId, emoji, uid, target?.reactions);
   };
 
-  const handleToggleDictation = async () => {
+  const insertComposerEmoji = (emoji: string) => {
+    const el = composerRef.current;
+    if (el && typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number') {
+      const start = el.selectionStart;
+      const end = el.selectionEnd;
+      setComposerText((prev) => `${prev.slice(0, start)}${emoji}${prev.slice(end)}`);
+      requestAnimationFrame(() => {
+        el.focus();
+        const nextPos = start + emoji.length;
+        el.setSelectionRange(nextPos, nextPos);
+      });
+    } else {
+      setComposerText((prev) => `${prev}${emoji}`);
+      composerRef.current?.focus();
+    }
+  };
+
+  const handleToggleDictation = () => {
     setDictationNotice(null);
     if (isDictating) {
-      recognitionRef.current?.stop();
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore stop failure
+      }
+      recognitionRef.current = null;
       setIsDictating(false);
       return;
     }
@@ -625,10 +772,6 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     }
 
     try {
-      // Request microphone permission cleanly first
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((tr) => tr.stop());
-
       const recognition = new SpeechRec();
       recognition.lang = lang === 'ar' ? 'ar-DZ' : lang === 'en' ? 'en-US' : 'fr-FR';
       recognition.continuous = false;
@@ -643,10 +786,15 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       };
 
       recognition.onerror = (ev) => {
-        if (ev.error === 'not-allowed') {
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
           setDictationNotice(t.micDenied);
+        } else if (ev.error === 'audio-capture') {
+          setDictationNotice(t.micUnavailable);
+        } else if (ev.error !== 'no-speech' && ev.error !== 'aborted') {
+          setDictationNotice(t.micUnavailable);
         }
         setIsDictating(false);
+        recognitionRef.current = null;
       };
 
       recognition.onend = () => {
@@ -660,6 +808,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     } catch {
       setDictationNotice(t.micUnavailable);
       setIsDictating(false);
+      recognitionRef.current = null;
     }
   };
 
@@ -767,16 +916,30 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             <button
               type="button"
               onClick={() => setShowNewModal(true)}
-              title={t.newConversation}
-              aria-label={t.newConversation}
+              title={t.addContactBtn}
+              aria-label={t.addContactBtn}
               className="w-10 h-10 rounded-xl flex items-center justify-center bg-gradient-to-br from-indigo-600 to-blue-600 text-white hover:from-indigo-700 hover:to-blue-700 shadow-xs transition-all cursor-pointer mt-2"
             >
-              <MessageSquarePlus className="w-4 h-4" />
+              <UserPlus className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         <div className="flex flex-col items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowWallpaperModal(true)}
+            aria-label={t.wallpaperModalTitle}
+            title={t.wallpaperBtn}
+            className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+              wallpaperPref.id !== 'default'
+                ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/60'
+                : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+            }`}
+          >
+            <ImageIcon className="w-4 h-4" />
+          </button>
+
           <button
             type="button"
             onClick={() => setShowSoundModal(true)}
@@ -815,10 +978,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       <aside
         className={`${
           activeConvId ? 'hidden md:flex' : 'flex'
-        } w-full md:w-80 lg:w-[330px] border-e border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1623] flex-col shrink-0 h-full min-w-0`}
+        } w-full md:w-80 lg:w-[330px] border-e border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0F1623] flex-col shrink-0 h-full min-w-0 overflow-hidden`}
       >
         {/* Sidebar Top Header */}
-        <div className="px-3 sm:px-4 py-3 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2">
+        <div className="px-3 sm:px-3.5 py-3 border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 min-w-0">
           <div className="lg:hidden min-w-0">
             <BrandLogo size="sm" compactMobile />
           </div>
@@ -860,23 +1023,23 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                 <Volume2 className="w-4 h-4" />
               )}
             </button>
-            <button
-              type="button"
-              onClick={() => setShowNewModal(true)}
-              aria-label={t.newConversation}
-              title={t.newConversation}
-              className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl transition-all shadow-2xs whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden min-[380px]:inline">{t.newShort}</span>
-            </button>
           </div>
         </div>
 
-        {/* Search & Filter Bar */}
+        {/* Add Contact + Search & Filter Bar */}
         <div className="p-3 space-y-2.5 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="sm:hidden flex justify-start empty:hidden">
-            <PWAInstallButton compact alwaysShowGuide showGuideTrigger />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowNewModal(true)}
+              className="flex-1 min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl shadow-2xs transition-all whitespace-nowrap cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4 shrink-0" />
+              <span>{t.addContactBtn}</span>
+            </button>
+            <div className="sm:hidden shrink-0">
+              <PWAInstallButton compact alwaysShowGuide showGuideTrigger />
+            </div>
           </div>
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -988,71 +1151,89 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   : t.statusRead
                 : undefined;
               return (
-                <button
+                <div
                   key={conv.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveConvId(conv.id);
-                    setShowThreadSearch(false);
-                    setThreadSearch('');
-                    setReplyTo(null);
-                    setEditingMessage(null);
-                    setComposerText('');
-                    setPendingAttachment(null);
-                    setAttachmentNotice(null);
-                    setShowSendMenu(false);
-                    setMobileActionMessage(null);
-                  }}
-                  className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-start transition-colors cursor-pointer ${
+                  onContextMenu={(e) => openContactContextMenu(e, conv)}
+                  className={`group relative rounded-xl flex items-center gap-1 transition-colors ${
                     isSelected
                       ? 'bg-indigo-50/90 dark:bg-indigo-950/50'
                       : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
                   }`}
                 >
-                  <Avatar
-                    name={disp.title}
-                    photoURL={disp.photoURL}
-                    isGroup={disp.isGroup}
-                    size="md"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-sm font-semibold truncate ${
-                          isSelected
-                            ? 'text-indigo-700 dark:text-indigo-300'
-                            : 'text-slate-900 dark:text-white'
-                        }`}
-                      >
-                        {disp.title}
-                      </span>
-                      <span className="font-mono-tabular text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
-                        {formatConversationTime(conv, option.localeTag)}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 mt-0.5 min-w-0">
-                      {lastStatus && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveConvId(conv.id);
+                      setShowThreadSearch(false);
+                      setThreadSearch('');
+                      setReplyTo(null);
+                      setEditingMessage(null);
+                      setComposerText('');
+                      setComposerError(null);
+                      setPendingAttachment(null);
+                      setAttachmentNotice(null);
+                      setShowSendMenu(false);
+                      setMobileActionMessage(null);
+                    }}
+                    className="flex-1 min-w-0 px-3 py-2.5 flex items-center gap-3 text-start cursor-pointer"
+                  >
+                    <Avatar
+                      name={disp.title}
+                      photoURL={disp.photoURL}
+                      isGroup={disp.isGroup}
+                      size="md"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
                         <span
-                          title={statusLabel}
-                          className={`shrink-0 ${
-                            lastStatus.status === 'read'
-                              ? 'text-indigo-600 dark:text-indigo-400'
-                              : 'text-slate-400 dark:text-slate-500'
+                          className={`text-sm font-semibold truncate flex items-center gap-1.5 ${
+                            isSelected
+                              ? 'text-indigo-700 dark:text-indigo-300'
+                              : 'text-slate-900 dark:text-white'
                           }`}
                         >
-                          {lastStatus.status === 'sent' ? (
-                            <Check className="w-3.5 h-3.5" />
-                          ) : (
-                            <CheckCheck className="w-3.5 h-3.5" />
+                          <span className="truncate">{disp.title}</span>
+                          {disp.directPeerUid && blockedUids.has(disp.directPeerUid) && (
+                            <Ban className="w-3 h-3 text-red-500 shrink-0" />
                           )}
                         </span>
-                      )}
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                        {conv.lastMessageText || t.noMessageSent}
-                      </p>
+                        <span className="font-mono-tabular text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
+                          {formatConversationTime(conv, option.localeTag)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 mt-0.5 min-w-0">
+                        {lastStatus && (
+                          <span
+                            title={statusLabel}
+                            className={`shrink-0 ${
+                              lastStatus.status === 'read'
+                                ? 'text-indigo-600 dark:text-indigo-400'
+                                : 'text-slate-400 dark:text-slate-500'
+                            }`}
+                          >
+                            {lastStatus.status === 'sent' ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <CheckCheck className="w-3.5 h-3.5" />
+                            )}
+                          </span>
+                        )}
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {conv.lastMessageText || t.noMessageSent}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                </button>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => openContactContextMenu(e, conv)}
+                    aria-label={t.threadDetails}
+                    title={t.threadDetails}
+                    className="me-1.5 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 opacity-80 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity shrink-0 cursor-pointer"
+                  >
+                    <MoreVertical className="w-4 h-4" />
+                  </button>
+                </div>
               );
             })
           )}
@@ -1090,7 +1271,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         {activeConversation && activeDisplay ? (
           <>
             {/* Conversation Header */}
-            <header className="px-3 sm:px-6 py-2.5 sm:py-3 bg-white/90 dark:bg-[#0F1623]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+            <header
+              onContextMenu={(e) => openContactContextMenu(e, activeConversation)}
+              className="px-3 sm:px-6 py-2.5 sm:py-3 bg-white/90 dark:bg-[#0F1623]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 sm:gap-4 shrink-0"
+            >
               <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                 <button
                   type="button"
@@ -1122,31 +1306,46 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
               <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
                 <button
                   type="button"
+                  disabled={isActivePeerBlocked}
                   onClick={() =>
                     setCallOverlay({
                       mode: 'outgoing',
                       callType: 'audio',
                     })
                   }
-                  aria-label={t.audioCallBtn}
-                  title={t.audioCallBtn}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                  aria-label={isActivePeerBlocked ? t.callBlockedHint : t.audioCallBtn}
+                  title={isActivePeerBlocked ? t.callBlockedHint : t.audioCallBtn}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
                 >
                   <Phone className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
+                  disabled={isActivePeerBlocked}
                   onClick={() =>
                     setCallOverlay({
                       mode: 'outgoing',
                       callType: 'video',
                     })
                   }
-                  aria-label={t.videoCallBtn}
-                  title={t.videoCallBtn}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                  aria-label={isActivePeerBlocked ? t.callBlockedHint : t.videoCallBtn}
+                  title={isActivePeerBlocked ? t.callBlockedHint : t.videoCallBtn}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
                 >
                   <Video className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowWallpaperModal(true)}
+                  aria-label={t.wallpaperModalTitle}
+                  title={t.wallpaperBtn}
+                  className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                    wallpaperPref.id !== 'default'
+                      ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400'
+                      : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <ImageIcon className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
@@ -1164,6 +1363,55 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                 >
                   <Search className="w-4 h-4" />
                 </button>
+
+                {activeDirectPeerUid && (
+                  isActivePeerBlocked ? (
+                    <button
+                      type="button"
+                      disabled={headerActionBusy}
+                      onClick={() => void unblockContact(uid, activeDirectPeerUid)}
+                      aria-label={t.unblockContact}
+                      title={t.unblockContact}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/60 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 transition-colors cursor-pointer shrink-0"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden lg:inline">{t.unblockShort}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setHeaderContactConfirm((v) => (v === 'block' ? null : 'block'))}
+                      aria-label={t.blockContact}
+                      title={t.blockContact}
+                      className={`min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
+                        headerContactConfirm === 'block'
+                          ? 'bg-amber-100 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200'
+                          : 'border-amber-200/80 dark:border-amber-900/50 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                      }`}
+                    >
+                      <Ban className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden lg:inline">{t.blockShort}</span>
+                    </button>
+                  )
+                )}
+
+                {canDeleteActiveConv && (
+                  <button
+                    type="button"
+                    onClick={() => setHeaderContactConfirm((v) => (v === 'delete' ? null : 'delete'))}
+                    aria-label={activeDirectPeerUid ? t.deleteContactBtn : t.deleteConversation}
+                    title={activeDirectPeerUid ? t.deleteContactBtn : t.deleteConversation}
+                    className={`min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer shrink-0 ${
+                      headerContactConfirm === 'delete'
+                        ? 'bg-red-100 dark:bg-red-950/60 border-red-300 dark:border-red-700 text-red-700 dark:text-red-300'
+                        : 'border-red-200/80 dark:border-red-900/50 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden xl:inline">{t.delete}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setShowInfoDrawer((v) => !v)}
@@ -1180,10 +1428,111 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
               </div>
             </header>
 
+            {/* Inline Header Contact Action Confirmation (Block / Block & Delete / Delete Contact) */}
+            {headerContactConfirm && (
+              <div className="px-3 sm:px-6 py-2.5 bg-amber-50/95 dark:bg-[#141A29] border-b border-amber-200/90 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                <p className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200">
+                  {headerContactConfirm === 'block'
+                    ? t.confirmBlockContact
+                    : activeDirectPeerUid
+                    ? t.confirmDeleteContact
+                    : t.confirmDeleteConversation}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 ms-auto">
+                  {activeDirectPeerUid && !isActivePeerBlocked && canDeleteActiveConv && (
+                    <button
+                      type="button"
+                      disabled={headerActionBusy}
+                      onClick={async () => {
+                        if (!activeDirectPeerUid) return;
+                        setHeaderActionBusy(true);
+                        try {
+                          await blockContact(uid, {
+                            uid: activeDirectPeerUid,
+                            displayName: activeDisplay.title,
+                            photoURL: activeDisplay.photoURL,
+                          });
+                          await deleteConversation(activeConversation.id);
+                          setHeaderContactConfirm(null);
+                          setActiveConvId(null);
+                          setShowInfoDrawer(false);
+                        } catch (err) {
+                          setComposerError(err instanceof Error ? err.message : String(err));
+                        } finally {
+                          setHeaderActionBusy(false);
+                        }
+                      }}
+                      className="min-h-[34px] px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                    >
+                      {t.blockAndDeleteBtn}
+                    </button>
+                  )}
+
+                  {headerContactConfirm === 'block' && activeDirectPeerUid && !isActivePeerBlocked && (
+                    <button
+                      type="button"
+                      disabled={headerActionBusy}
+                      onClick={async () => {
+                        setHeaderActionBusy(true);
+                        try {
+                          await blockContact(uid, {
+                            uid: activeDirectPeerUid,
+                            displayName: activeDisplay.title,
+                            photoURL: activeDisplay.photoURL,
+                          });
+                          setHeaderContactConfirm(null);
+                        } catch (err) {
+                          setComposerError(err instanceof Error ? err.message : String(err));
+                        } finally {
+                          setHeaderActionBusy(false);
+                        }
+                      }}
+                      className="min-h-[34px] px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                    >
+                      {t.blockShort}
+                    </button>
+                  )}
+
+                  {headerContactConfirm === 'delete' && canDeleteActiveConv && (
+                    <button
+                      type="button"
+                      disabled={headerActionBusy}
+                      onClick={async () => {
+                        setHeaderActionBusy(true);
+                        try {
+                          await deleteConversation(activeConversation.id);
+                          setHeaderContactConfirm(null);
+                          setActiveConvId(null);
+                          setShowInfoDrawer(false);
+                        } catch (err) {
+                          setComposerError(err instanceof Error ? err.message : String(err));
+                        } finally {
+                          setHeaderActionBusy(false);
+                        }
+                      }}
+                      className="min-h-[34px] px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                    >
+                      {t.delete}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={headerActionBusy}
+                    onClick={() => setHeaderContactConfirm(null)}
+                    className="min-h-[34px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                  >
+                    {t.cancel}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Incoming Call Banner */}
             {activeCallFromDb &&
               activeCallFromDb.status === 'ringing' &&
               activeCallFromDb.callerId !== uid &&
+              !blockedUids.has(activeCallFromDb.callerId) &&
               !callOverlay && (
                 <div className="px-3 sm:px-6 py-2.5 sm:py-3 bg-indigo-600 text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -1259,72 +1608,95 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
               </div>
             )}
 
-            {/* Message Stream */}
-            <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-5">
-              {loadingMessages ? (
-                <div className="space-y-4 max-w-4xl mx-auto">
-                  {[1, 2, 3].map((n) => (
-                    <div
-                      key={n}
-                      className={`flex ${n % 2 === 0 ? 'justify-end' : 'justify-start'} animate-pulse`}
-                    >
-                      <div className="h-12 w-56 rounded-2xl bg-slate-200 dark:bg-slate-800" />
-                    </div>
-                  ))}
-                </div>
-              ) : displayedMessages.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center max-w-sm mx-auto space-y-2.5">
-                  <div className="w-12 h-12 rounded-2xl bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shadow-2xs">
-                    <MessageSquare className="w-5 h-5" />
+            {/* Message Stream with Optional Wallpaper Backdrop */}
+            <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+              {activeWallpaperUrl && (
+                <>
+                  <img
+                    src={activeWallpaperUrl}
+                    alt=""
+                    aria-hidden="true"
+                    className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-slate-50/45 dark:bg-[#090D16]/60 pointer-events-none"
+                  />
+                </>
+              )}
+              <div className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 sm:py-5">
+                {loadingMessages ? (
+                  <div className="space-y-4 max-w-4xl mx-auto">
+                    {[1, 2, 3].map((n) => (
+                      <div
+                        key={n}
+                        className={`flex ${n % 2 === 0 ? 'justify-end' : 'justify-start'} animate-pulse`}
+                      >
+                        <div className="h-12 w-56 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+                      </div>
+                    ))}
                   </div>
-                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                    {threadSearch.trim() ? t.noSearchMatches : t.conversationReady}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {threadSearch.trim() ? t.tryAnotherKeyword : t.sendFirstMessage}
-                  </p>
-                </div>
-              ) : (
-                <div className="max-w-4xl mx-auto">
-                  {(() => {
-                    let latestOwnId: string | null = null;
-                    for (let i = displayedMessages.length - 1; i >= 0; i -= 1) {
-                      if (displayedMessages[i].senderId === uid) {
-                        latestOwnId = displayedMessages[i].id;
-                        break;
+                ) : displayedMessages.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center max-w-sm mx-auto space-y-2.5">
+                    <div className="w-12 h-12 rounded-2xl bg-white/95 dark:bg-[#0F1623]/95 backdrop-blur-xs border border-slate-200 dark:border-slate-800 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shadow-2xs">
+                      <MessageSquare className="w-5 h-5" />
+                    </div>
+                    <div className={activeWallpaperUrl ? 'px-4 py-2 rounded-2xl bg-white/85 dark:bg-[#0F1623]/85 backdrop-blur-xs shadow-xs space-y-1' : 'space-y-1'}>
+                      <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                        {threadSearch.trim() ? t.noSearchMatches : t.conversationReady}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {threadSearch.trim() ? t.tryAnotherKeyword : t.sendFirstMessage}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="max-w-4xl mx-auto">
+                    {(() => {
+                      let latestOwnId: string | null = null;
+                      for (let i = displayedMessages.length - 1; i >= 0; i -= 1) {
+                        if (displayedMessages[i].senderId === uid) {
+                          latestOwnId = displayedMessages[i].id;
+                          break;
+                        }
                       }
-                    }
-                    return displayedMessages.map((msg, idx) => {
-                      const prevMsg = idx > 0 ? displayedMessages[idx - 1] : null;
-                      const msgDate = msg.createdAt?.toDate?.();
-                      const prevDate = prevMsg?.createdAt?.toDate?.();
+                      return displayedMessages.map((msg, idx) => {
+                        const prevMsg = idx > 0 ? displayedMessages[idx - 1] : null;
+                        const msgDate = msg.createdAt?.toDate?.();
+                        const prevDate = prevMsg?.createdAt?.toDate?.();
 
-                      const isNewDay =
-                        msgDate &&
-                        (!prevDate ||
-                          msgDate.getDate() !== prevDate.getDate() ||
-                          msgDate.getMonth() !== prevDate.getMonth() ||
-                          msgDate.getFullYear() !== prevDate.getFullYear());
+                        const isNewDay =
+                          msgDate &&
+                          (!prevDate ||
+                            msgDate.getDate() !== prevDate.getDate() ||
+                            msgDate.getMonth() !== prevDate.getMonth() ||
+                            msgDate.getFullYear() !== prevDate.getFullYear());
 
-                      const isSameSenderWindow =
-                        prevMsg &&
-                        !isNewDay &&
-                        prevMsg.senderId === msg.senderId &&
-                        msgDate &&
-                        prevDate &&
-                        msgDate.getTime() - prevDate.getTime() < 5 * 60 * 1000;
+                        const isSameSenderWindow =
+                          prevMsg &&
+                          !isNewDay &&
+                          prevMsg.senderId === msg.senderId &&
+                          msgDate &&
+                          prevDate &&
+                          msgDate.getTime() - prevDate.getTime() < 5 * 60 * 1000;
 
-                      return (
-                        <React.Fragment key={msg.id}>
-                          {isNewDay && msgDate && (
-                            <div className="flex items-center gap-4 my-5">
-                              <div className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800/80" />
-                              <span className="text-xs font-medium text-slate-400 dark:text-slate-500 capitalize whitespace-nowrap">
-                                {formatDateHeading(msgDate, option.localeTag, t.today, t.yesterday)}
-                              </span>
-                              <div className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800/80" />
-                            </div>
-                          )}
+                        return (
+                          <React.Fragment key={msg.id}>
+                            {isNewDay && msgDate && (
+                              <div className="flex items-center gap-4 my-5">
+                                <div className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800/80" />
+                                <span
+                                  className={`text-xs font-medium capitalize whitespace-nowrap ${
+                                    activeWallpaperUrl
+                                      ? 'px-3 py-1 rounded-full bg-white/85 dark:bg-[#0F1623]/85 text-slate-700 dark:text-slate-200 backdrop-blur-xs shadow-2xs'
+                                      : 'text-slate-400 dark:text-slate-500'
+                                  }`}
+                                >
+                                  {formatDateHeading(msgDate, option.localeTag, t.today, t.yesterday)}
+                                </span>
+                                <div className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800/80" />
+                              </div>
+                            )}
 
                           <MessageBubble
                             message={msg}
@@ -1364,11 +1736,54 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   <div ref={messagesEndRef} />
                 </div>
               )}
+              </div>
             </div>
 
-            {/* Message Composer */}
-            <div className="px-3 sm:px-6 py-2.5 sm:py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#0F1623]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 shrink-0">
+            {/* Message Composer or Blocked Contact Banner */}
+            {(showSendMenu || showComposerEmoji) && (
+              <div
+                aria-hidden="true"
+                onClick={() => {
+                  setShowSendMenu(false);
+                  setShowComposerEmoji(false);
+                  setConfirmLastMsgDelete(false);
+                }}
+                className="fixed inset-0 z-20"
+              />
+            )}
+            <div className="relative z-20 px-3 sm:px-6 py-2.5 sm:py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-white/95 dark:bg-[#0F1623]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800/80 shrink-0">
+              {isActivePeerBlocked && activeDirectPeerUid ? (
+                <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-900/60">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Ban className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <p className="text-xs sm:text-sm font-medium text-amber-900 dark:text-amber-200">
+                      {t.contactBlockedBanner}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void unblockContact(uid, activeDirectPeerUid)}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{t.unblockContact}</span>
+                  </button>
+                </div>
+              ) : (
               <div className="max-w-4xl mx-auto space-y-2">
+                {composerError && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300">
+                    <span>{composerError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setComposerError(null)}
+                      aria-label={t.close}
+                      className="p-0.5 text-red-500 hover:text-red-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
                 {editingMessage && (
                   <div className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-900/70 text-xs">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -1459,7 +1874,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   ref={fileInputRef}
                   type="file"
                   onChange={(e) => void handleFileChange(e)}
-                  className="hidden"
+                  className="sr-only"
                 />
                 <input
                   ref={cameraInputRef}
@@ -1467,11 +1882,11 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   accept="image/*"
                   capture="environment"
                   onChange={(e) => void handleFileChange(e)}
-                  className="hidden"
+                  className="sr-only"
                 />
 
                 <form onSubmit={(e) => void handleSendMessage(e)} className="relative flex items-end gap-1.5 sm:gap-2">
-                  <div className="relative flex items-center gap-1.5">
+                  <div className="relative flex items-center gap-1 sm:gap-1.5">
                     {/* Unified Send Choices (+) Menu — integrated for phone & desktop quick actions */}
                     <button
                       type="button"
@@ -1513,14 +1928,18 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                       }}
                       aria-label={t.emojiTitle}
                       title={t.emojiTitle}
-                      className="hidden sm:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                      className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                        showComposerEmoji
+                          ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400'
+                          : 'border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400'
+                      }`}
                     >
                       <Smile className="w-4 h-4" />
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => void handleToggleDictation()}
+                      onClick={() => handleToggleDictation()}
                       aria-label={isDictating ? t.dictationStop : t.dictationStart}
                       title={isDictating ? t.dictationStop : t.dictationStart}
                       className={`hidden sm:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border transition-colors cursor-pointer ${
@@ -1534,7 +1953,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
                     {/* Send Choices Popover Menu */}
                     {showSendMenu && (
-                      <div className="absolute bottom-full start-0 mb-2 z-30 w-64 max-w-[calc(100vw-1.5rem)] p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl space-y-1">
+                      <div className="absolute bottom-full start-0 mb-2 z-30 w-72 max-w-[calc(100vw-1.5rem)] max-h-[60dvh] overflow-y-auto p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl space-y-1">
                         {!editingMessage && (
                           <>
                             <button
@@ -1578,7 +1997,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                           type="button"
                           onClick={() => {
                             setShowSendMenu(false);
-                            void handleToggleDictation();
+                            handleToggleDictation();
                           }}
                           className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-start cursor-pointer"
                         >
@@ -1590,78 +2009,106 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                           <span>{isDictating ? t.dictationStop : t.dictationStart}</span>
                         </button>
 
-                        {(latestOwnMessage || latestMessage) && (
-                          <div className="my-1 border-t border-slate-200/80 dark:border-slate-800" />
-                        )}
+                        <div className="my-1 border-t border-slate-200/80 dark:border-slate-800" />
 
-                        {latestOwnMessage && (
+                        <button
+                          type="button"
+                          disabled={!latestOwnMessage}
+                          onClick={() => {
+                            if (latestOwnMessage) {
+                              startEditingInComposer(latestOwnMessage);
+                            }
+                          }}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors text-start cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="block">{t.editLastSentMenu}</span>
+                            {!latestOwnMessage && (
+                              <span className="block text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                                {t.noMessageToEditYet}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+
+                        {!confirmLastMsgDelete || !latestMessage ? (
                           <button
                             type="button"
-                            onClick={() => startEditingInComposer(latestOwnMessage)}
-                            className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors text-start cursor-pointer"
+                            disabled={!latestMessage}
+                            onClick={() => {
+                              if (latestMessage) setConfirmLastMsgDelete(true);
+                            }}
+                            className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-45 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors text-start cursor-pointer"
                           >
-                            <Pencil className="w-4 h-4 shrink-0" />
-                            <span>{t.editLastSentMenu}</span>
-                          </button>
-                        )}
-
-                        {latestMessage && (
-                          !confirmLastMsgDelete ? (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmLastMsgDelete(true)}
-                              className="w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center gap-3 text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-start cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4 shrink-0" />
-                              <span>{t.deleteLastMessageMenu}</span>
-                            </button>
-                          ) : (
-                            <div className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 space-y-2">
-                              <p className="text-xs font-medium text-red-700 dark:text-red-300">
-                                {t.confirmDeleteMsg}
-                              </p>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setShowSendMenu(false);
-                                    setConfirmLastMsgDelete(false);
-                                    void handleDeleteMessage(latestMessage.id);
-                                  }}
-                                  className="flex-1 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
-                                >
-                                  {t.delete}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmLastMsgDelete(false)}
-                                  className="flex-1 min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
-                                >
-                                  {t.cancel}
-                                </button>
-                              </div>
+                            <Trash2 className="w-4 h-4 shrink-0" />
+                            <div className="min-w-0">
+                              <span className="block">{t.deleteLastMessageMenu}</span>
+                              {!latestMessage && (
+                                <span className="block text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                                  {t.noMessageToDeleteYet}
+                                </span>
+                              )}
                             </div>
-                          )
+                          </button>
+                        ) : (
+                          <div className="p-2 rounded-xl bg-red-50 dark:bg-red-950/40 space-y-2">
+                            <p className="text-xs font-medium text-red-700 dark:text-red-300">
+                              {t.confirmDeleteMsg}
+                            </p>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const targetId = latestMessage.id;
+                                  setShowSendMenu(false);
+                                  setConfirmLastMsgDelete(false);
+                                  void handleDeleteMessage(targetId);
+                                }}
+                                className="flex-1 min-h-[36px] px-2.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                              >
+                                {t.delete}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmLastMsgDelete(false)}
+                                className="flex-1 min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                              >
+                                {t.cancel}
+                              </button>
+                            </div>
+                          </div>
                         )}
                       </div>
                     )}
 
                     {showComposerEmoji && (
-                      <div className="absolute bottom-full start-0 mb-2 z-30 flex flex-wrap items-center gap-1 max-w-[calc(100vw-1.5rem)] p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg">
-                        {ALLOWED_EMOJIS.map((emoji) => (
+                      <div className="absolute bottom-full start-0 mb-2 z-30 w-[min(22rem,calc(100vw-1.5rem))] bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+                        <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            {t.emojiTitle} ({COMPOSER_EMOJIS.length})
+                          </span>
                           <button
-                            key={emoji}
                             type="button"
-                            onClick={() => {
-                              setComposerText((prev) => `${prev}${emoji}`);
-                              setShowComposerEmoji(false);
-                              composerRef.current?.focus();
-                            }}
-                            className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-base cursor-pointer"
+                            onClick={() => setShowComposerEmoji(false)}
+                            aria-label={t.close}
+                            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                           >
-                            {emoji}
+                            <X className="w-3.5 h-3.5" />
                           </button>
-                        ))}
+                        </div>
+                        <div className="grid grid-cols-8 gap-1 p-2 max-h-56 overflow-y-auto">
+                          {COMPOSER_EMOJIS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => insertComposerEmoji(emoji)}
+                              className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-lg transition-transform active:scale-95 cursor-pointer"
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1710,12 +2157,27 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                   </button>
                 </form>
               </div>
+              )}
             </div>
           </>
         ) : (
           /* Empty State when no conversation selected */
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-            <div className="max-w-md space-y-6">
+          <div className="relative flex-1 flex flex-col items-center justify-center p-8 text-center overflow-hidden">
+            {activeWallpaperUrl && (
+              <>
+                <img
+                  src={activeWallpaperUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-slate-50/55 dark:bg-[#090D16]/65 pointer-events-none"
+                />
+              </>
+            )}
+            <div className="relative z-10 max-w-md space-y-6 p-6 rounded-3xl bg-white/85 dark:bg-[#0F1623]/85 backdrop-blur-md border border-slate-200/70 dark:border-slate-800/70 shadow-sm">
               <div className="flex justify-center">
                 <BrandLogo size="lg" />
               </div>
@@ -1743,6 +2205,14 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                 >
                   <span>{t.personalNotes}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowWallpaperModal(true)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ImageIcon className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <span>{t.wallpaperBtn}</span>
+                </button>
               </div>
               <div className="pt-2 flex justify-center">
                 <PWAInstallButton alwaysShowGuide />
@@ -1759,6 +2229,9 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           currentUid={uid}
           directoryMap={directoryMap}
           allDirectory={directory}
+          blockedUids={blockedUids}
+          onBlockContact={(target) => blockContact(uid, target)}
+          onUnblockContact={(blockedUid) => unblockContact(uid, blockedUid)}
           onRenameGroup={(title) => renameGroupConversation(activeConversation.id, title)}
           onUpdateParticipants={(ids) => updateGroupParticipants(activeConversation.id, ids)}
           onLeaveGroup={async () => {
@@ -1775,6 +2248,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             setActiveConvId(null);
             setShowInfoDrawer(false);
           }}
+          onOpenContactMenu={(e) => openContactContextMenu(e, activeConversation)}
           onClose={() => setShowInfoDrawer(false)}
         />
       )}
@@ -1784,10 +2258,22 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         <NewConversationModal
           currentUid={uid}
           directory={directory}
+          blockedUids={blockedUids}
           existingConversations={conversations}
           onStartDirect={async (target) => {
-            const convId = await createDirectConversation(uid, target, conversations);
-            setActiveConvId(convId);
+            try {
+              const convId = await createDirectConversation(uid, target, conversations);
+              setComposerError(null);
+              setActiveConvId(convId);
+            } catch (err) {
+              const msg = err instanceof Error ? err.message : String(err);
+              if (
+                msg.includes('permission-denied') ||
+                msg.includes('Missing or insufficient permissions')
+              ) {
+                setComposerError(t.blockedByPeerError);
+              }
+            }
           }}
           onCreateGroup={async (title, memberUids) => {
             const convId = await createGroupConversation(uid, title, memberUids);
@@ -1797,13 +2283,28 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         />
       )}
 
-      {showProfileModal && <ProfileModal onClose={() => setShowProfileModal(false)} />}
+      {showProfileModal && (
+        <ProfileModal
+          blockedContacts={blockedContacts}
+          onUnblockContact={(blockedUid) => unblockContact(uid, blockedUid)}
+          onOpenWallpaperModal={() => setShowWallpaperModal(true)}
+          onClose={() => setShowProfileModal(false)}
+        />
+      )}
 
       {showSoundModal && (
         <SoundSettingsModal
           prefs={soundPrefs}
           onChangePrefs={handleChangeSoundPrefs}
           onClose={() => setShowSoundModal(false)}
+        />
+      )}
+
+      {showWallpaperModal && (
+        <WallpaperModal
+          pref={wallpaperPref}
+          onChangePref={handleChangeWallpaperPref}
+          onClose={() => setShowWallpaperModal(false)}
         />
       )}
 
@@ -1868,7 +2369,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
             </div>
 
             {/* Quick Emoji Reaction Row */}
-            <div className="flex items-center justify-between gap-1 p-1.5 bg-slate-100 dark:bg-[#090D16] rounded-2xl">
+            <div className="grid grid-cols-6 gap-1 p-1.5 bg-slate-100 dark:bg-[#090D16] rounded-2xl">
               {ALLOWED_EMOJIS.map((emoji) => (
                 <button
                   key={emoji}
@@ -1878,7 +2379,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                     setMobileActionMessage(null);
                     void handleToggleReaction(targetId, emoji);
                   }}
-                  className="min-h-[44px] flex-1 flex items-center justify-center rounded-xl hover:bg-white dark:hover:bg-[#162033] text-lg transition-transform active:scale-95 cursor-pointer"
+                  className="min-h-[42px] flex items-center justify-center rounded-xl hover:bg-white dark:hover:bg-[#162033] text-lg transition-transform active:scale-95 cursor-pointer"
                 >
                   {emoji}
                 </button>
@@ -1979,6 +2480,207 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           </div>
         </div>
       )}
+      {/* Right-Click Contact / Conversation Context Menu */}
+      {contactContextMenu && (() => {
+        const targetConv = contactContextMenu.conv;
+        const disp = getConversationDisplay(targetConv);
+        const peerUid = disp.directPeerUid;
+        const isBlocked = Boolean(peerUid && blockedUids.has(peerUid));
+        const isOwner = targetConv.createdBy === uid;
+        const canDeleteTarget =
+          isOwner || (targetConv.type === 'direct' && targetConv.participantIds.includes(uid));
+
+        return (
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => setContactContextMenu(null)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setContactContextMenu(null);
+              }}
+              className="fixed inset-0 z-50"
+            />
+            <div
+              ref={contactContextMenuRef}
+              role="menu"
+              className="fixed z-50 w-64 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-1.5 space-y-1"
+            >
+              <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2.5">
+                <Avatar
+                  name={disp.title}
+                  photoURL={disp.photoURL}
+                  isGroup={disp.isGroup}
+                  size="sm"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                    {disp.title}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {isBlocked ? t.contactBlockedBadge : disp.subtitle}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveConvId(targetConv.id);
+                  setShowInfoDrawer(true);
+                  setContactContextMenu(null);
+                }}
+                className="w-full min-h-[38px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-start cursor-pointer"
+              >
+                <Info className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <span>{t.threadDetails}</span>
+              </button>
+
+              {(peerUid || canDeleteTarget) && (
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+              )}
+
+              {peerUid && (
+                isBlocked ? (
+                  <button
+                    type="button"
+                    disabled={contextMenuBusy}
+                    onClick={async () => {
+                      setContextMenuBusy(true);
+                      try {
+                        await unblockContact(uid, peerUid);
+                        setContactContextMenu(null);
+                      } catch (err) {
+                        setComposerError(err instanceof Error ? err.message : String(err));
+                      } finally {
+                        setContextMenuBusy(false);
+                      }
+                    }}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition-colors text-start cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>{t.unblockContact}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={contextMenuBusy}
+                    onClick={async () => {
+                      setContextMenuBusy(true);
+                      try {
+                        await blockContact(uid, {
+                          uid: peerUid,
+                          displayName: disp.title,
+                          photoURL: disp.photoURL,
+                        });
+                        setContactContextMenu(null);
+                      } catch (err) {
+                        setComposerError(err instanceof Error ? err.message : String(err));
+                      } finally {
+                        setContextMenuBusy(false);
+                      }
+                    }}
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition-colors text-start cursor-pointer"
+                  >
+                    <Ban className="w-4 h-4 shrink-0" />
+                    <span>{t.blockContact}</span>
+                  </button>
+                )
+              )}
+
+              {peerUid && !isBlocked && canDeleteTarget && (
+                <button
+                  type="button"
+                  disabled={contextMenuBusy}
+                  onClick={async () => {
+                    setContextMenuBusy(true);
+                    try {
+                      await blockContact(uid, {
+                        uid: peerUid,
+                        displayName: disp.title,
+                        photoURL: disp.photoURL,
+                      });
+                      await deleteConversation(targetConv.id);
+                      if (activeConvId === targetConv.id) {
+                        setActiveConvId(null);
+                        setShowInfoDrawer(false);
+                      }
+                      setContactContextMenu(null);
+                    } catch (err) {
+                      setComposerError(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setContextMenuBusy(false);
+                    }
+                  }}
+                  className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-start cursor-pointer"
+                >
+                  <Ban className="w-4 h-4 shrink-0" />
+                  <span>{t.blockAndDeleteBtn}</span>
+                </button>
+              )}
+
+              {canDeleteTarget && (
+                !contactContextMenu.confirmDelete ? (
+                  <button
+                    type="button"
+                    disabled={contextMenuBusy}
+                    onClick={() =>
+                      setContactContextMenu((prev) =>
+                        prev ? { ...prev, confirmDelete: true } : null
+                      )
+                    }
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl flex items-center gap-2.5 text-xs sm:text-sm font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors text-start cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span>{peerUid ? t.deleteContactBtn : t.deleteConversation}</span>
+                  </button>
+                ) : (
+                  <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200/80 dark:border-red-900/60 space-y-2">
+                    <p className="text-xs text-red-700 dark:text-red-300">
+                      {peerUid ? t.confirmDeleteContact : t.confirmDeleteConversation}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={contextMenuBusy}
+                        onClick={async () => {
+                          setContextMenuBusy(true);
+                          try {
+                            await deleteConversation(targetConv.id);
+                            if (activeConvId === targetConv.id) {
+                              setActiveConvId(null);
+                              setShowInfoDrawer(false);
+                            }
+                            setContactContextMenu(null);
+                          } catch (err) {
+                            setComposerError(err instanceof Error ? err.message : String(err));
+                          } finally {
+                            setContextMenuBusy(false);
+                          }
+                        }}
+                        className="flex-1 min-h-[34px] px-2.5 py-1 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                      >
+                        {t.delete}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setContactContextMenu((prev) =>
+                            prev ? { ...prev, confirmDelete: false } : null
+                          )
+                        }
+                        className="flex-1 min-h-[34px] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
+                      >
+                        {t.cancel}
+                      </button>
+                    </div>
+                  </div>
+                )
+              )}
+            </div>
+          </>
+        );
+      })()}
     </div>
   );
 }

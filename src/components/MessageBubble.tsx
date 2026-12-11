@@ -382,7 +382,7 @@ export function MessageBubble({
 
               {showEmojiPicker && (
                 <div
-                  className={`absolute bottom-full mb-2 z-20 flex items-center gap-1 p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg ${
+                  className={`absolute bottom-full mb-2 z-20 w-52 flex flex-wrap items-center gap-1 p-1.5 bg-white dark:bg-[#0F1623] border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg ${
                     isOwn ? 'end-0' : 'start-0'
                   }`}
                 >

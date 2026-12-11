@@ -1,13 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, MessageSquarePlus, Phone, Search, Users, X } from 'lucide-react';
+import { Ban, Check, MessageSquarePlus, Phone, Search, UserPlus, Users, X } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { hashPhoneNumber, normalizePhoneDigits, VALIDATION_CONSTANTS } from '../lib/validation';
+import {
+  getCandidatePhoneHashes,
+  normalizePhoneDigits,
+  VALIDATION_CONSTANTS,
+} from '../lib/validation';
+import { findDirectoryProfilesByPhone } from '../services/messagingService';
 import type { Conversation, DirectoryProfile } from '../types/messaging';
 import { Avatar } from './Avatar';
 
 interface NewConversationModalProps {
   currentUid: string;
   directory: DirectoryProfile[];
+  blockedUids: Set<string>;
   existingConversations: Conversation[];
   onStartDirect: (target: DirectoryProfile) => Promise<void>;
   onCreateGroup: (title: string, memberUids: string[]) => Promise<void>;
@@ -17,6 +23,7 @@ interface NewConversationModalProps {
 export function NewConversationModal({
   currentUid,
   directory,
+  blockedUids,
   onStartDirect,
   onCreateGroup,
   onClose,
@@ -24,43 +31,87 @@ export function NewConversationModal({
   const { t } = useLanguage();
   const [mode, setMode] = useState<'direct' | 'group'>('direct');
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchPhoneHash, setSearchPhoneHash] = useState('');
+  const [searchPhoneHashes, setSearchPhoneHashes] = useState<string[]>([]);
+
+  const [phoneLookupInput, setPhoneLookupInput] = useState('');
+  const [phoneLookupResults, setPhoneLookupResults] = useState<DirectoryProfile[] | null>(null);
+  const [phoneLookupError, setPhoneLookupError] = useState<string | null>(null);
+  const [isSearchingPhone, setIsSearchingPhone] = useState(false);
+
   const [groupTitle, setGroupTitle] = useState('');
   const [selectedUids, setSelectedUids] = useState<string[]>([]);
+  const [extraProfiles, setExtraProfiles] = useState<DirectoryProfile[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
     const digits = normalizePhoneDigits(searchQuery);
     if (digits.length >= 6) {
-      void hashPhoneNumber(searchQuery).then((h) => {
-        if (active) setSearchPhoneHash(h);
+      void getCandidatePhoneHashes(searchQuery).then((hashes) => {
+        if (active) setSearchPhoneHashes(hashes);
       });
     } else {
-      setSearchPhoneHash('');
+      setSearchPhoneHashes([]);
     }
     return () => {
       active = false;
     };
   }, [searchQuery]);
 
+  const combinedDirectory = useMemo(() => {
+    const map = new Map<string, DirectoryProfile>();
+    for (const p of directory) map.set(p.uid, p);
+    for (const p of extraProfiles) {
+      if (!map.has(p.uid)) map.set(p.uid, p);
+    }
+    return Array.from(map.values());
+  }, [directory, extraProfiles]);
+
   const otherUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return directory.filter((p) => {
+    return combinedDirectory.filter((p) => {
       if (p.uid === currentUid) return false;
       if (!q) return true;
       const matchesText =
         p.displayName.toLowerCase().includes(q) ||
         (p.bio ?? '').toLowerCase().includes(q);
-      const matchesPhone = Boolean(searchPhoneHash && p.phoneHash && p.phoneHash === searchPhoneHash);
+      const matchesPhone = Boolean(
+        p.phoneHash && searchPhoneHashes.length > 0 && searchPhoneHashes.includes(p.phoneHash)
+      );
       return matchesText || matchesPhone;
     });
-  }, [directory, currentUid, searchQuery, searchPhoneHash]);
+  }, [combinedDirectory, currentUid, searchQuery, searchPhoneHashes]);
 
   const selfProfile = useMemo(
     () => directory.find((p) => p.uid === currentUid),
     [directory, currentUid]
   );
+
+  const handlePhoneLookup = async () => {
+    setPhoneLookupError(null);
+    const digits = normalizePhoneDigits(phoneLookupInput);
+    if (digits.length < 6) {
+      setPhoneLookupResults(null);
+      setPhoneLookupError(t.phoneInvalidHint);
+      return;
+    }
+
+    setIsSearchingPhone(true);
+    try {
+      const matches = await findDirectoryProfilesByPhone(phoneLookupInput);
+      const filtered = matches.filter((p) => p.uid !== currentUid);
+      setPhoneLookupResults(filtered);
+      if (filtered.length > 0) {
+        setExtraProfiles((prev) => {
+          const seen = new Set(prev.map((x) => x.uid));
+          const additions = filtered.filter((x) => !seen.has(x.uid));
+          return additions.length > 0 ? [...prev, ...additions] : prev;
+        });
+      }
+    } finally {
+      setIsSearchingPhone(false);
+    }
+  };
 
   const toggleMember = (uid: string) => {
     setSelectedUids((prev) => {
@@ -144,8 +195,123 @@ export function NewConversationModal({
           </div>
         </div>
 
+        {/* Add Recipient by Phone Number Panel */}
+        <div className="px-4 sm:px-5 pt-3.5 shrink-0">
+          <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/70 dark:border-indigo-900/60 space-y-2">
+            <label
+              htmlFor="add-by-phone-input"
+              className="flex items-center gap-1.5 text-xs font-semibold text-indigo-950 dark:text-indigo-200"
+            >
+              <UserPlus className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span>{t.addByPhoneTitle}</span>
+            </label>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <Phone className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="add-by-phone-input"
+                  type="tel"
+                  dir="ltr"
+                  value={phoneLookupInput}
+                  onChange={(e) => {
+                    setPhoneLookupInput(e.target.value);
+                    setPhoneLookupError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handlePhoneLookup();
+                    }
+                  }}
+                  placeholder={t.addByPhonePlaceholder}
+                  className="w-full ps-8 pe-3 py-2 text-xs sm:text-sm font-mono-tabular bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-900 dark:text-white"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={isSearchingPhone}
+                onClick={() => void handlePhoneLookup()}
+                className="min-h-[38px] px-3 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {isSearchingPhone ? t.searchingPhone : t.addByPhoneBtn}
+              </button>
+            </div>
+
+            {phoneLookupError && (
+              <p className="text-xs text-amber-700 dark:text-amber-300">{phoneLookupError}</p>
+            )}
+
+            {phoneLookupResults !== null && phoneLookupResults.length === 0 && !phoneLookupError && (
+              <p className="text-xs text-slate-600 dark:text-slate-400">{t.phoneNotRegistered}</p>
+            )}
+
+            {phoneLookupResults && phoneLookupResults.length > 0 && (
+              <div className="divide-y divide-indigo-100 dark:divide-indigo-900/50 bg-white dark:bg-slate-900 border border-indigo-200/80 dark:border-indigo-800/70 rounded-lg overflow-hidden">
+                {phoneLookupResults.map((match) => {
+                  const isBlocked = blockedUids.has(match.uid);
+                  const isSelected = selectedUids.includes(match.uid);
+                  return (
+                    <div
+                      key={match.uid}
+                      className="px-3 py-2.5 flex items-center justify-between gap-2.5"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Avatar name={match.displayName} photoURL={match.photoURL} size="sm" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                              {match.displayName}
+                            </p>
+                            <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                              · {t.phoneFound}
+                            </span>
+                            {isBlocked && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 dark:text-red-400 shrink-0">
+                                <Ban className="w-3 h-3" />
+                                <span>{t.contactBlockedBadge}</span>
+                              </span>
+                            )}
+                          </div>
+                          {match.bio && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {match.bio}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {mode === 'direct' ? (
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => void handleSelectDirect(match)}
+                          className="min-h-[34px] px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {t.writeBtn}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => toggleMember(match.uid)}
+                          className={`min-h-[34px] px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                          }`}
+                        >
+                          {isSelected ? t.done : t.add}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
         {mode === 'direct' ? (
-          <div className="p-5 flex-1 flex flex-col min-h-0 space-y-4">
+          <div className="p-4 sm:p-5 flex-1 flex flex-col min-h-0 space-y-3.5">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -198,8 +364,11 @@ export function NewConversationModal({
               ) : (
                 otherUsers.map((person) => {
                   const matchedByPhone = Boolean(
-                    searchPhoneHash && person.phoneHash && person.phoneHash === searchPhoneHash
+                    person.phoneHash &&
+                      searchPhoneHashes.length > 0 &&
+                      searchPhoneHashes.includes(person.phoneHash)
                   );
+                  const isBlocked = blockedUids.has(person.uid);
                   return (
                     <button
                       key={person.uid}
@@ -224,6 +393,12 @@ export function NewConversationModal({
                                 {matchedByPhone && <span>{t.phoneFound}</span>}
                               </span>
                             )}
+                            {isBlocked && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 dark:text-red-400 shrink-0">
+                                <Ban className="w-3 h-3" />
+                                <span>{t.contactBlockedBadge}</span>
+                              </span>
+                            )}
                           </div>
                           {person.bio && (
                             <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
@@ -242,7 +417,7 @@ export function NewConversationModal({
             </div>
           </div>
         ) : (
-          <form onSubmit={(e) => void handleCreateGroup(e)} className="p-5 flex-1 flex flex-col min-h-0 space-y-4">
+          <form onSubmit={(e) => void handleCreateGroup(e)} className="p-4 sm:p-5 flex-1 flex flex-col min-h-0 space-y-3.5">
             <div className="space-y-1.5">
               <label htmlFor="group-title" className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                 {t.groupNameLabel}

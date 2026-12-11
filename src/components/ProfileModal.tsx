@@ -1,17 +1,26 @@
 import React, { useState } from 'react';
-import { LogOut, Phone, ShieldCheck, X } from 'lucide-react';
+import { Ban, Image as ImageIcon, LogOut, Phone, ShieldCheck, X } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { VALIDATION_CONSTANTS } from '../lib/validation';
+import type { BlockedContact } from '../types/messaging';
 import { Avatar } from './Avatar';
 import { LanguageSelector } from './LanguageSelector';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface ProfileModalProps {
+  blockedContacts: BlockedContact[];
+  onUnblockContact: (blockedUid: string) => Promise<void>;
+  onOpenWallpaperModal: () => void;
   onClose: () => void;
 }
 
-export function ProfileModal({ onClose }: ProfileModalProps) {
+export function ProfileModal({
+  blockedContacts,
+  onUnblockContact,
+  onOpenWallpaperModal,
+  onClose,
+}: ProfileModalProps) {
   const { user, profile, phoneNumber: savedPhone, updateProfileInfo, signOutUser } = useFirebase();
   const { t } = useLanguage();
   const [displayName, setDisplayName] = useState(
@@ -21,6 +30,7 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
   const [phoneInput, setPhoneInput] = useState(savedPhone ?? '');
   const [isDiscoverable, setIsDiscoverable] = useState(profile?.isDiscoverable ?? true);
   const [isSaving, setIsSaving] = useState(false);
+  const [unblockingUid, setUnblockingUid] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -37,6 +47,15 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
       setErrorMsg(err instanceof Error ? err.message : t.profileError);
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleUnblock = async (blockedUid: string) => {
+    setUnblockingUid(blockedUid);
+    try {
+      await onUnblockContact(blockedUid);
+    } finally {
+      setUnblockingUid(null);
     }
   };
 
@@ -83,7 +102,20 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
 
           <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
             <LanguageSelector variant="inline" showFullNames />
-            <PWAInstallButton compact alwaysShowGuide />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenWallpaperModal();
+                }}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>{t.wallpaperBtn}</span>
+              </button>
+              <PWAInstallButton compact alwaysShowGuide />
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -155,6 +187,45 @@ export function ProfileModal({ onClose }: ProfileModalProps) {
               </span>
             </div>
           </label>
+
+          {/* Blocked Contacts Section */}
+          <div className="space-y-2 pt-1">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <Ban className="w-3.5 h-3.5 text-red-500" />
+              <span>
+                {t.blockedContactsTitle} ({blockedContacts.length})
+              </span>
+            </div>
+            {blockedContacts.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400 px-1">
+                {t.noBlockedContacts}
+              </p>
+            ) : (
+              <div className="border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800 max-h-36 overflow-y-auto">
+                {blockedContacts.map((entry) => (
+                  <div
+                    key={entry.blockedUid}
+                    className="px-3 py-2 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Avatar name={entry.displayName} photoURL={entry.photoURL} size="sm" />
+                      <span className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
+                        {entry.displayName}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={unblockingUid === entry.blockedUid}
+                      onClick={() => void handleUnblock(entry.blockedUid)}
+                      className="px-2.5 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {t.unblockContact}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {errorMsg && (
             <p className="text-xs font-medium text-red-600 dark:text-red-400">{errorMsg}</p>

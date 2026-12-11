@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -17,12 +18,15 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   ALLOWED_EMOJIS,
+  getCandidatePhoneHashes,
   sanitizeDisplayName,
+  sanitizePhotoUrl,
   sanitizeString,
   VALIDATION_CONSTANTS,
 } from '../lib/validation';
 import type {
   AllowedEmoji,
+  BlockedContact,
   Conversation,
   DirectoryProfile,
   Message,
@@ -110,6 +114,80 @@ export function subscribeToDirectory(
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
+}
+
+export async function findDirectoryProfilesByPhone(
+  phoneInput: string
+): Promise<DirectoryProfile[]> {
+  const hashes = await getCandidatePhoneHashes(phoneInput);
+  if (hashes.length === 0) return [];
+  const path = 'directory';
+  try {
+    const q = query(
+      collection(db, path),
+      where('isDiscoverable', '==', true),
+      where('phoneHash', 'in', hashes),
+      limit(5)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as DirectoryProfile);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export function subscribeToBlockedContacts(
+  uid: string,
+  onUpdate: (blocked: BlockedContact[]) => void
+): Unsubscribe {
+  const path = `users/${uid}/blocked`;
+  const q = query(collection(db, 'users', uid, 'blocked'), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => d.data() as BlockedContact);
+      list.sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+      onUpdate(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function blockContact(
+  currentUid: string,
+  target: { uid: string; displayName: string; photoURL?: string }
+): Promise<void> {
+  if (!currentUid || !target.uid || currentUid === target.uid) return;
+  const path = `users/${currentUid}/blocked/${target.uid}`;
+  const payload: Record<string, unknown> = {
+    blockedUid: target.uid,
+    displayName: sanitizeDisplayName(target.displayName, 'Utilisateur'),
+    createdAt: serverTimestamp(),
+  };
+  const cleanPhoto = sanitizePhotoUrl(target.photoURL);
+  if (cleanPhoto) {
+    payload.photoURL = cleanPhoto;
+  }
+  try {
+    await setDoc(doc(db, 'users', currentUid, 'blocked', target.uid), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function unblockContact(
+  currentUid: string,
+  blockedUid: string
+): Promise<void> {
+  if (!currentUid || !blockedUid) return;
+  const path = `users/${currentUid}/blocked/${blockedUid}`;
+  try {
+    await deleteDoc(doc(db, 'users', currentUid, 'blocked', blockedUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export function subscribeToConversations(

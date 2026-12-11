@@ -30,7 +30,34 @@ export const VALIDATION_CONSTANTS = {
   CANDIDATE_MAX_LENGTH: 1000,
 } as const;
 
-export const ALLOWED_EMOJIS: readonly AllowedEmoji[] = ['👍', '❤️', '😂', '😮', '🎉', '🙏'];
+export const ALLOWED_EMOJIS: readonly AllowedEmoji[] = [
+  '👍',
+  '❤️',
+  '😂',
+  '😮',
+  '🎉',
+  '🙏',
+  '🔥',
+  '👏',
+  '😍',
+  '😢',
+  '🤔',
+  '💯',
+];
+
+export const COMPOSER_EMOJIS: readonly string[] = [
+  '😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😂',
+  '🙂', '😉', '😊', '😇', '🥰', '😍', '🤩', '😘',
+  '😋', '😜', '🤪', '🤨', '🧐', '🤓', '😎', '🥳',
+  '😏', '😔', '😢', '😭', '😤', '😠', '🤯', '😱',
+  '🤗', '🤔', '🤫', '🤭', '😴', '😷', '🤒', '🤕',
+  '👍', '👎', '👏', '🙌', '🤝', '🙏', '💪', '✌️',
+  '👌', '🤌', '👋', '🫶', '❤️', '🧡', '💛', '💚',
+  '💙', '💜', '🖤', '🤍', '💔', '💖', '💯', '🔥',
+  '✨', '⭐', '🌟', '🎉', '🎊', '🎁', '🏆', '☕',
+  '🍕', '🍔', '🍓', '🌹', '☀️', '🌙', '⚡', '✅',
+  '📞', '💬', '📸', '🎵', '🚀', '✈️', '🇩🇿', '🇫🇷',
+];
 
 const BLOCKED_ATTACHMENT_TYPES = new Set([
   'text/html',
@@ -91,6 +118,39 @@ export async function hashPhoneNumber(raw: string): Promise<string> {
   return Array.from(new Uint8Array(hashBuffer))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+async function sha256Hex(digits: string): Promise<string> {
+  if (digits.length < 6 || typeof crypto === 'undefined' || !crypto.subtle) {
+    return '';
+  }
+  const bytes = new TextEncoder().encode(digits);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function getCandidatePhoneHashes(raw: string): Promise<string[]> {
+  const cleaned = raw.trim();
+  if (!cleaned) return [];
+  const digits = normalizePhoneDigits(cleaned);
+  if (digits.length < 6) return [];
+
+  const candidates = new Set<string>([digits]);
+  if (digits.startsWith('0') && digits.length >= 9 && digits.length <= 10) {
+    const localRest = digits.slice(1);
+    candidates.add(`213${localRest}`);
+    candidates.add(`33${localRest}`);
+    candidates.add(`1${localRest}`);
+  } else if (!digits.startsWith('0') && digits.length === 9) {
+    candidates.add(`213${digits}`);
+    candidates.add(`33${digits}`);
+    candidates.add(`0${digits}`);
+  }
+
+  const hashes = await Promise.all(Array.from(candidates).slice(0, 10).map((d) => sha256Hex(d)));
+  return Array.from(new Set(hashes.filter(Boolean)));
 }
 
 export function formatFileSize(bytes: number): string {

@@ -1,6 +1,18 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type AllowedEmoji = '👍' | '❤️' | '😂' | '😮' | '🎉' | '🙏';
+export type AllowedEmoji =
+  | '👍'
+  | '❤️'
+  | '😂'
+  | '😮'
+  | '🎉'
+  | '🙏'
+  | '🔥'
+  | '👏'
+  | '😍'
+  | '😢'
+  | '🤔'
+  | '💯';
 
 export type MessageDeliveryStatus = 'sending' | 'sent' | 'delivered' | 'read';
 
@@ -99,3 +111,11 @@ export interface IceCandidateDoc {
   sdpMLineIndex?: number;
   createdAt: Timestamp;
 }
+
+export interface BlockedContact {
+  blockedUid: string;
+  displayName: string;
+  photoURL?: string;
+  createdAt: Timestamp;
+}
+
