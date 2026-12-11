@@ -29,6 +29,7 @@ export function PWAInstallButton({
   const [showModal, setShowModal] = useState(false);
   const [activeTab, setActiveTab] = useState<DevicePlatform>(platform);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [installFeedback, setInstallFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveTab(platform);
@@ -39,6 +40,7 @@ export function PWAInstallButton({
   }
 
   const handlePrimaryInstall = async () => {
+    setInstallFeedback(null);
     if (isInstallable) {
       const accepted = await install();
       if (!accepted) {
@@ -47,6 +49,28 @@ export function PWAInstallButton({
       return;
     }
     setShowModal(true);
+  };
+
+  const handleModalInstallClick = async () => {
+    setInstallFeedback(null);
+    if (isInstalled) {
+      setInstallFeedback(t.installAlreadyInstalled);
+      return;
+    }
+    if (isInstallable) {
+      const accepted = await install();
+      if (accepted) {
+        setShowModal(false);
+        return;
+      }
+    }
+    const activeStepHint =
+      activeTab === 'ios'
+        ? t.installStep2
+        : activeTab === 'android'
+        ? t.installAndroidStep2
+        : t.installDesktopStep2;
+    setInstallFeedback(`${t.installManualBrowserHint} ${activeStepHint}`);
   };
 
   const handleCopyLink = () => {
@@ -103,17 +127,6 @@ export function PWAInstallButton({
                 {t.installModalSubtitle}
               </p>
 
-              {isInstallable && (
-                <button
-                  type="button"
-                  onClick={() => void install()}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl shadow-xs transition-all cursor-pointer"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span>{t.installNowBtn}</span>
-                </button>
-              )}
-
               {/* Device Selector Tabs */}
               <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 dark:bg-[#090D16] rounded-xl">
                 {(
@@ -128,7 +141,10 @@ export function PWAInstallButton({
                     <button
                       key={id}
                       type="button"
-                      onClick={() => setActiveTab(id)}
+                      onClick={() => {
+                        setActiveTab(id);
+                        setInstallFeedback(null);
+                      }}
                       className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                         active
                           ? 'bg-white dark:bg-[#162033] text-indigo-600 dark:text-indigo-400 shadow-2xs'
@@ -158,6 +174,12 @@ export function PWAInstallButton({
                   </li>
                 ))}
               </ol>
+
+              {installFeedback && (
+                <div className="p-3 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/45 border border-indigo-200/80 dark:border-indigo-900/70 text-xs text-indigo-900 dark:text-indigo-200 leading-relaxed">
+                  {installFeedback}
+                </div>
+              )}
             </div>
 
             <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
@@ -181,13 +203,24 @@ export function PWAInstallButton({
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setShowModal(false)}
-                className="min-h-[40px] px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl transition-colors cursor-pointer ms-auto"
-              >
-                {t.understood}
-              </button>
+              <div className="flex items-center gap-2 ms-auto">
+                <button
+                  type="button"
+                  onClick={() => void handleModalInstallClick()}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 rounded-xl shadow-xs transition-all cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>{t.installApp}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="min-h-[40px] px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-colors cursor-pointer"
+                >
+                  {t.understood}
+                </button>
+              </div>
             </div>
           </div>
         </div>,

@@ -69,9 +69,11 @@ import {
   subscribeToConversations,
   subscribeToDirectory,
   subscribeToMessages,
+  subscribeToUserContacts,
   toggleMessageReaction,
   unblockContact,
   updateGroupParticipants,
+  upsertUserContact,
 } from '../services/messagingService';
 import type {
   AllowedEmoji,
@@ -82,6 +84,7 @@ import type {
   DirectoryProfile,
   Message,
   MessageAttachment,
+  UserContact,
 } from '../types/messaging';
 import {
   initAudioUnlock,
@@ -155,6 +158,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
   const uid = user?.uid ?? '';
 
   const [directory, setDirectory] = useState<DirectoryProfile[]>([]);
+  const [userContacts, setUserContacts] = useState<UserContact[]>([]);
   const [blockedContacts, setBlockedContacts] = useState<BlockedContact[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loadingConversations, setLoadingConversations] = useState(true);
@@ -232,6 +236,10 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
       setDirectory(profiles);
     });
 
+    const unsubContacts = subscribeToUserContacts(uid, (contacts) => {
+      setUserContacts(contacts);
+    });
+
     const unsubBlocked = subscribeToBlockedContacts(uid, (blocked) => {
       setBlockedContacts(blocked);
     });
@@ -243,6 +251,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
     return () => {
       unsubDir();
+      unsubContacts();
       unsubBlocked();
       unsubConvs();
     };
@@ -305,13 +314,36 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
     [wallpaperPref]
   );
 
+  const userContactsMap = useMemo(() => {
+    const map = new Map<string, UserContact>();
+    for (const c of userContacts) {
+      map.set(c.contactUid, c);
+    }
+    return map;
+  }, [userContacts]);
+
   const directoryMap = useMemo(() => {
     const map = new Map<string, DirectoryProfile>();
     for (const item of directory) {
-      map.set(item.uid, item);
+      const saved = userContactsMap.get(item.uid);
+      map.set(
+        item.uid,
+        saved?.displayName ? { ...item, displayName: saved.displayName } : item
+      );
+    }
+    for (const c of userContacts) {
+      if (!c.hidden && !map.has(c.contactUid)) {
+        map.set(c.contactUid, {
+          uid: c.contactUid,
+          displayName: c.displayName,
+          isDiscoverable: true,
+          createdAt: c.createdAt,
+          updatedAt: c.updatedAt,
+        });
+      }
     }
     return map;
-  }, [directory]);
+  }, [directory, userContacts, userContactsMap]);
 
   const getConversationDisplay = (conv: Conversation) => {
     if (conv.type === 'group') {
@@ -337,8 +369,9 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
 
     const otherUid = conv.participantIds.find((id) => id !== uid) ?? null;
     const otherProfile = otherUid ? directoryMap.get(otherUid) : undefined;
+    const savedContact = otherUid ? userContactsMap.get(otherUid) : undefined;
     return {
-      title: otherProfile?.displayName ?? conv.title,
+      title: savedContact?.displayName || otherProfile?.displayName || conv.title,
       photoURL: otherProfile?.photoURL,
       isGroup: false,
       subtitle: otherProfile?.bio || t.directChatLabel,
@@ -507,7 +540,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         conv.lastMessageText.toLowerCase().includes(q)
       );
     });
-  }, [conversations, filterType, sidebarSearch, directoryMap, uid]);
+  }, [conversations, filterType, sidebarSearch, directoryMap, userContactsMap, uid]);
 
   const displayedMessages = useMemo(() => {
     const q = threadSearch.trim().toLowerCase();
@@ -1453,6 +1486,15 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                             photoURL: activeDisplay.photoURL,
                           });
                           await deleteConversation(activeConversation.id);
+                          const saved = userContactsMap.get(activeDirectPeerUid);
+                          await upsertUserContact(uid, {
+                            contactUid: activeDirectPeerUid,
+                            displayName: activeDisplay.title,
+                            phone: saved?.phone,
+                            email: saved?.email,
+                            added: false,
+                            hidden: true,
+                          });
                           setHeaderContactConfirm(null);
                           setActiveConvId(null);
                           setShowInfoDrawer(false);
@@ -1501,6 +1543,17 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                         setHeaderActionBusy(true);
                         try {
                           await deleteConversation(activeConversation.id);
+                          if (activeDirectPeerUid) {
+                            const saved = userContactsMap.get(activeDirectPeerUid);
+                            await upsertUserContact(uid, {
+                              contactUid: activeDirectPeerUid,
+                              displayName: activeDisplay.title,
+                              phone: saved?.phone,
+                              email: saved?.email,
+                              added: false,
+                              hidden: true,
+                            });
+                          }
                           setHeaderContactConfirm(null);
                           setActiveConvId(null);
                           setShowInfoDrawer(false);
@@ -2245,6 +2298,17 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           }}
           onDeleteConversation={async () => {
             await deleteConversation(activeConversation.id);
+            if (activeDirectPeerUid) {
+              const saved = userContactsMap.get(activeDirectPeerUid);
+              await upsertUserContact(uid, {
+                contactUid: activeDirectPeerUid,
+                displayName: activeDisplay?.title || activeConversation.title,
+                phone: saved?.phone,
+                email: saved?.email,
+                added: false,
+                hidden: true,
+              });
+            }
             setActiveConvId(null);
             setShowInfoDrawer(false);
           }}
@@ -2258,6 +2322,7 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
         <NewConversationModal
           currentUid={uid}
           directory={directory}
+          userContacts={userContacts}
           blockedUids={blockedUids}
           existingConversations={conversations}
           onStartDirect={async (target) => {
@@ -2278,6 +2343,33 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
           onCreateGroup={async (title, memberUids) => {
             const convId = await createGroupConversation(uid, title, memberUids);
             setActiveConvId(convId);
+          }}
+          onBlockContact={(target) => blockContact(uid, target)}
+          onUnblockContact={(blockedUid) => unblockContact(uid, blockedUid)}
+          onSaveContact={(input) => upsertUserContact(uid, input)}
+          onDeleteContact={async (target) => {
+            const matchingDirectConvs = conversations.filter(
+              (c) =>
+                c.type === 'direct' &&
+                c.participantIds.length === 2 &&
+                c.participantIds.includes(uid) &&
+                c.participantIds.includes(target.uid)
+            );
+            for (const c of matchingDirectConvs) {
+              await deleteConversation(c.id);
+              if (activeConvId === c.id) {
+                setActiveConvId(null);
+                setShowInfoDrawer(false);
+              }
+            }
+            await upsertUserContact(uid, {
+              contactUid: target.uid,
+              displayName: target.displayName,
+              phone: target.phone,
+              email: target.email,
+              added: false,
+              hidden: true,
+            });
           }}
           onClose={() => setShowNewModal(false)}
         />
@@ -2601,6 +2693,15 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                         photoURL: disp.photoURL,
                       });
                       await deleteConversation(targetConv.id);
+                      const saved = userContactsMap.get(peerUid);
+                      await upsertUserContact(uid, {
+                        contactUid: peerUid,
+                        displayName: disp.title,
+                        phone: saved?.phone,
+                        email: saved?.email,
+                        added: false,
+                        hidden: true,
+                      });
                       if (activeConvId === targetConv.id) {
                         setActiveConvId(null);
                         setShowInfoDrawer(false);
@@ -2647,6 +2748,17 @@ export function ChatWorkspace({ isDark, onToggleTheme }: ChatWorkspaceProps) {
                           setContextMenuBusy(true);
                           try {
                             await deleteConversation(targetConv.id);
+                            if (peerUid) {
+                              const saved = userContactsMap.get(peerUid);
+                              await upsertUserContact(uid, {
+                                contactUid: peerUid,
+                                displayName: disp.title,
+                                phone: saved?.phone,
+                                email: saved?.email,
+                                added: false,
+                                hidden: true,
+                              });
+                            }
                             if (activeConvId === targetConv.id) {
                               setActiveConvId(null);
                               setShowInfoDrawer(false);

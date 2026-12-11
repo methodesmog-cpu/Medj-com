@@ -153,6 +153,27 @@ export async function getCandidatePhoneHashes(raw: string): Promise<string[]> {
   return Array.from(new Set(hashes.filter(Boolean)));
 }
 
+export function normalizeEmailAddress(raw: string): string {
+  return raw.trim().toLowerCase().slice(0, VALIDATION_CONSTANTS.EMAIL_MAX_LENGTH);
+}
+
+export function isValidEmailLookup(raw: string): boolean {
+  const normalized = normalizeEmailAddress(raw);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized);
+}
+
+export async function hashEmailAddress(raw: string): Promise<string> {
+  const normalized = normalizeEmailAddress(raw);
+  if (!isValidEmailLookup(normalized) || typeof crypto === 'undefined' || !crypto.subtle) {
+    return '';
+  }
+  const bytes = new TextEncoder().encode(normalized);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} o`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} Ko`;

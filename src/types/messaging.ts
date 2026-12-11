@@ -33,6 +33,8 @@ export interface DirectoryProfile {
   bio?: string;
   hasPhone?: boolean;
   phoneHash?: string;
+  hasEmail?: boolean;
+  emailHash?: string;
   isDiscoverable: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -119,3 +121,13 @@ export interface BlockedContact {
   createdAt: Timestamp;
 }
 
+export interface UserContact {
+  contactUid: string;
+  displayName: string;
+  phone?: string;
+  email?: string;
+  added: boolean;
+  hidden: boolean;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}

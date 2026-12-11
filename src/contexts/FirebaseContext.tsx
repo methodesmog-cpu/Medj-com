@@ -25,6 +25,7 @@ import {
 } from '../lib/firebase';
 import type { LanguageCode } from '../lib/i18n';
 import {
+  hashEmailAddress,
   hashPhoneNumber,
   sanitizeDisplayName,
   sanitizePhoneNumber,
@@ -364,6 +365,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
       const directoryPath = `directory/${uid}`;
       const directoryRef = doc(db, 'directory', uid);
       try {
+        const emailHash = email ? await hashEmailAddress(email) : '';
         const dirSnap = await getDoc(directoryRef);
         if (!dirSnap.exists()) {
           const initialHash = resolvedPhone ? await hashPhoneNumber(resolvedPhone) : '';
@@ -373,6 +375,8 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
             bio: '',
             hasPhone: Boolean(initialHash),
             phoneHash: initialHash,
+            hasEmail: Boolean(emailHash),
+            emailHash,
             isDiscoverable: true,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -395,6 +399,10 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
               updates.hasPhone = true;
               updates.phoneHash = hash;
             }
+          }
+          if (!existingDir.emailHash && emailHash) {
+            updates.hasEmail = true;
+            updates.emailHash = emailHash;
           }
           if (Object.keys(updates).length > 0) {
             updates.updatedAt = serverTimestamp();

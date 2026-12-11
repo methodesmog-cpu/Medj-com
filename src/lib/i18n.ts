@@ -351,6 +351,9 @@ export const TRANSLATIONS = {
     installIphone: 'Installer sur iPhone',
     installIphoneTitle: 'Installer MEDJ-COM sur iPhone',
     understood: 'Compris',
+    installAlreadyInstalled: 'MEDJ-COM est déjà installé sur cet appareil.',
+    installManualBrowserHint:
+      'Votre navigateur demande une installation via son menu :',
 
     // Phone Recipient Lookup
     addByPhoneTitle: 'Ajouter un destinataire par numéro',
@@ -398,6 +401,24 @@ export const TRANSLATIONS = {
       'Supprimer ce contact de votre liste et effacer la discussion ?',
     noMessageToEditYet: 'Aucun message envoyé à modifier pour l’instant',
     noMessageToDeleteYet: 'Aucun message à supprimer pour l’instant',
+
+    // Email Lookup & Contact Management in New Conversation Modal
+    addByEmailTitle: 'Ajouter un destinataire par e-mail',
+    addByEmailPlaceholder: 'Ex. nom@exemple.com',
+    emailInvalidHint: 'Saisissez une adresse e-mail valide.',
+    emailNotRegistered: 'Aucun compte inscrit trouvé avec cet e-mail.',
+    emailFound: 'E-mail trouvé',
+    filterAllContacts: 'Tous',
+    filterAddedContacts: 'Ajoutés',
+    addedBadge: 'Ajouté',
+    addToContactsBtn: 'Ajouter',
+    modifyContactBtn: 'Modifier',
+    contactNamePlaceholder: 'Nom du contact...',
+    contactPhoneOptionalPlaceholder: 'Téléphone (optionnel)',
+    contactEmailOptionalPlaceholder: 'E-mail (optionnel)',
+    searchContactExtendedPlaceholder: 'Rechercher par nom, ajouté, numéro ou e-mail...',
+    noAddedContactsHint:
+      'Aucun contact ajouté pour l’instant. Recherchez par numéro/e-mail ou cliquez sur « Ajouter ».',
   },
 
   ar: {
@@ -706,6 +727,8 @@ export const TRANSLATIONS = {
     installIphone: 'تثبيت على iPhone',
     installIphoneTitle: 'تثبيت MEDJ-COM على iPhone',
     understood: 'فهمت',
+    installAlreadyInstalled: 'تطبيق MEDJ-COM مثبّت بالفعل على هذا الجهاز.',
+    installManualBrowserHint: 'يتطلب متصفحك التثبيت يدوياً عبر القائمة:',
 
     // Phone Recipient Lookup
     addByPhoneTitle: 'إضافة مستلم برقم الهاتف',
@@ -751,6 +774,24 @@ export const TRANSLATIONS = {
     confirmDeleteContact: 'حذف جهة الاتصال هذه ومسح المحادثة؟',
     noMessageToEditYet: 'لا توجد رسالة مرسلة لتعديلها بعد',
     noMessageToDeleteYet: 'لا توجد رسالة لحذفها بعد',
+
+    // Email Lookup & Contact Management in New Conversation Modal
+    addByEmailTitle: 'إضافة مستلم بالبريد الإلكتروني',
+    addByEmailPlaceholder: 'مثال: name@example.com',
+    emailInvalidHint: 'أدخل عنوان بريد إلكتروني صالح.',
+    emailNotRegistered: 'لم يتم العثور على حساب مسجل بهذا البريد الإلكتروني.',
+    emailFound: 'تم العثور على البريد',
+    filterAllContacts: 'الكل',
+    filterAddedContacts: 'المضافون',
+    addedBadge: 'مضاف',
+    addToContactsBtn: 'إضافة',
+    modifyContactBtn: 'تعديل',
+    contactNamePlaceholder: 'اسم جهة الاتصال...',
+    contactPhoneOptionalPlaceholder: 'رقم الهاتف (اختياري)',
+    contactEmailOptionalPlaceholder: 'البريد الإلكتروني (اختياري)',
+    searchContactExtendedPlaceholder: 'ابحث بالاسم أو المضافين أو الرقم أو البريد...',
+    noAddedContactsHint:
+      'لا توجد جهات اتصال مضافة بعد. ابحث بالرقم أو البريد أو اضغط على « إضافة ».',
   },
 
   en: {
@@ -1063,6 +1104,8 @@ export const TRANSLATIONS = {
     installIphone: 'Install on iPhone',
     installIphoneTitle: 'Install MEDJ-COM on iPhone',
     understood: 'Got it',
+    installAlreadyInstalled: 'MEDJ-COM is already installed on this device.',
+    installManualBrowserHint: 'Your browser requires installing from its menu:',
 
     // Phone Recipient Lookup
     addByPhoneTitle: 'Add recipient by phone number',
@@ -1109,6 +1152,24 @@ export const TRANSLATIONS = {
     confirmDeleteContact: 'Delete this contact and clear the chat?',
     noMessageToEditYet: 'No sent message to edit yet',
     noMessageToDeleteYet: 'No message to delete yet',
+
+    // Email Lookup & Contact Management in New Conversation Modal
+    addByEmailTitle: 'Add recipient by email',
+    addByEmailPlaceholder: 'e.g. name@example.com',
+    emailInvalidHint: 'Enter a valid email address.',
+    emailNotRegistered: 'No account found with this email address.',
+    emailFound: 'Email matched',
+    filterAllContacts: 'All',
+    filterAddedContacts: 'Added',
+    addedBadge: 'Added',
+    addToContactsBtn: 'Add',
+    modifyContactBtn: 'Edit',
+    contactNamePlaceholder: 'Contact name...',
+    contactPhoneOptionalPlaceholder: 'Phone (optional)',
+    contactEmailOptionalPlaceholder: 'Email (optional)',
+    searchContactExtendedPlaceholder: 'Search by name, added contact, phone, or email...',
+    noAddedContactsHint:
+      'No added contacts yet. Search by phone/email or click "Add" on a contact.',
   },
 } as const;
 

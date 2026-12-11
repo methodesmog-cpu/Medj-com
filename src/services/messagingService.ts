@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -19,6 +20,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   ALLOWED_EMOJIS,
   getCandidatePhoneHashes,
+  hashEmailAddress,
   sanitizeDisplayName,
   sanitizePhotoUrl,
   sanitizeString,
@@ -33,6 +35,7 @@ import type {
   MessageAttachment,
   MessageDeliveryStatus,
   ReactionsMap,
+  UserContact,
 } from '../types/messaging';
 
 export function getMessageDeliveryInfo(
@@ -133,6 +136,91 @@ export async function findDirectoryProfilesByPhone(
     return snap.docs.map((d) => d.data() as DirectoryProfile);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function findDirectoryProfilesByEmail(
+  emailInput: string
+): Promise<DirectoryProfile[]> {
+  const hash = await hashEmailAddress(emailInput);
+  if (!hash) return [];
+  const path = 'directory';
+  try {
+    const q = query(
+      collection(db, path),
+      where('isDiscoverable', '==', true),
+      where('emailHash', '==', hash),
+      limit(5)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as DirectoryProfile);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export function subscribeToUserContacts(
+  uid: string,
+  onUpdate: (contacts: UserContact[]) => void
+): Unsubscribe {
+  const path = `users/${uid}/contacts`;
+  const q = query(collection(db, 'users', uid, 'contacts'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => d.data() as UserContact);
+      list.sort((a, b) => a.displayName.localeCompare(b.displayName, 'fr'));
+      onUpdate(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function upsertUserContact(
+  currentUid: string,
+  input: {
+    contactUid: string;
+    displayName: string;
+    phone?: string;
+    email?: string;
+    added: boolean;
+    hidden: boolean;
+  }
+): Promise<void> {
+  if (!currentUid || !input.contactUid || currentUid === input.contactUid) return;
+  const path = `users/${currentUid}/contacts/${input.contactUid}`;
+  const ref = doc(db, 'users', currentUid, 'contacts', input.contactUid);
+  const displayName = sanitizeDisplayName(input.displayName, 'Utilisateur');
+  const phone = sanitizeString(input.phone ?? '', VALIDATION_CONSTANTS.PHONE_MAX_LENGTH);
+  const email = sanitizeString(input.email ?? '', VALIDATION_CONSTANTS.EMAIL_MAX_LENGTH);
+
+  try {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        displayName,
+        phone,
+        email,
+        added: Boolean(input.added),
+        hidden: Boolean(input.hidden),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        contactUid: input.contactUid,
+        displayName,
+        phone,
+        email,
+        added: Boolean(input.added),
+        hidden: Boolean(input.hidden),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

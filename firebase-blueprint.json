@@ -74,6 +74,14 @@
           "maxLength": 64,
           "pattern": "^(|[a-f0-9]{64})$"
         },
+        "hasEmail": {
+          "type": "boolean"
+        },
+        "emailHash": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(|[a-f0-9]{64})$"
+        },
         "isDiscoverable": {
           "type": "boolean"
         },
@@ -396,6 +404,47 @@
         }
       },
       "required": ["blockedUid", "displayName", "createdAt"]
+    },
+    "UserContact": {
+      "title": "UserContact",
+      "description": "Private contact customization (added, renamed alias, saved phone/email, or hidden) strictly owned by the user.",
+      "type": "object",
+      "properties": {
+        "contactUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "added": {
+          "type": "boolean"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["contactUid", "displayName", "added", "hidden", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -406,6 +455,10 @@
     "/users/{userId}/blocked/{blockedUid}": {
       "schema": { "$ref": "#/entities/BlockedContact" },
       "description": "Private list of blocked contacts strictly owned and managed by the user."
+    },
+    "/users/{userId}/contacts/{contactUid}": {
+      "schema": { "$ref": "#/entities/UserContact" },
+      "description": "Private user contact overrides (added, modified name, phone/email label, or hidden)."
     },
     "/directory/{userId}": {
       "schema": { "$ref": "#/entities/DirectoryProfile" },
